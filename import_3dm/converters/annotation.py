@@ -21,9 +21,42 @@
 # SOFTWARE.
 
 
+from __future__ import annotations
+
 import rhino3dm as r3d
 from . import utils
 from . import curve
+
+# rhino3dm 8.x exposes AnnotationTypes/ArrowheadTypes; 9.x renamed them.
+ANNOTATION_TYPES = getattr(r3d, "AnnotationTypes", None) or getattr(r3d, "AnnotationType")
+ARROW_TYPES = getattr(r3d, "ArrowheadTypes", None) or r3d.DimensionStyle.ArrowType
+
+
+def _arrowhead_points(arrow_type):
+    try:
+        return r3d.Arrowhead.GetPoints(arrow_type, 1.0)
+    except TypeError:
+        return r3d.Arrowhead.GetPoints(arrow_type)
+
+
+def _world_xy_plane():
+    # rhino3dm 8.x has Plane.WorldXY() as a method, 9.x as a value.
+    world_xy = r3d.Plane.WorldXY
+    return world_xy() if callable(world_xy) else world_xy
+
+
+def _rotated_plane(plane, angle, axis):
+    # rhino3dm 8.x returns a rotated copy, 9.x rotates in place and returns bool.
+    result = plane.Rotate(angle, axis)
+    return plane if isinstance(result, bool) else result
+
+
+def _line3d(a, b):
+    # rhino3dm 9 no longer accepts Point2d in Line(); promote to 3D points.
+    return r3d.Line(
+        r3d.Point3d(a.X, a.Y, getattr(a, "Z", 0.0)),
+        r3d.Point3d(b.X, b.Y, getattr(b, "Z", 0.0)),
+    )
 
 from mathutils import Matrix
 import math
@@ -59,21 +92,22 @@ def _negate_vector3d(v : r3d.Vector3d):
 
 def _rotate_plane_to_line(plane : r3d.Plane, line : r3d.Line, addangle=0.0):
     rotangle = r3d.Vector3d.VectorAngle(_negate_vector3d(line.Direction), plane.XAxis) + addangle
-    dpx = r3d.Vector3d.DotProduct(line.Direction, plane.XAxis)
-    dpy = r3d.Vector3d.DotProduct(line.Direction, plane.YAxis)
+    # rhino3dm 9 exposes the dot product via Vector3d.Multiply (or ``*``).
+    dpx = r3d.Vector3d.Multiply(line.Direction, plane.XAxis)
+    dpy = r3d.Vector3d.Multiply(line.Direction, plane.YAxis)
     if dpx < 0 and dpy > 0 or dpx > 0 and dpy > 0:
         rotangle = 2*math.pi - rotangle
-    plane = plane.Rotate(rotangle, plane.ZAxis)
+    plane = _rotated_plane(plane, rotangle, plane.ZAxis)
     return plane
 
 
 def _add_arrow(dimstyle : r3d.DimensionStyle, pt : PartType, plane : r3d.Plane, bc, tip : r3d.Point3d, tail : r3d.Point3d, arrow : Arrow, scale : float):
     arrtype = _arrowtype_from_arrow(dimstyle, arrow)
-    arrowhead_points = r3d.Arrowhead.GetPoints(arrtype, 1.0)
+    arrowhead_points = _arrowhead_points(arrtype)
     arrowhead = bc.splines.new('POLY')
     arrowhead.use_cyclic_u = True
     arrowhead.points.add(len(arrowhead_points)-1)
-    l = r3d.Line(tip, tail)
+    l = _line3d(tip, tail)
     arrowLength = dimstyle.ArrowLength
     inside = arrowLength * 2 < l.Length if arrow not in (Arrow.Leader, Arrow.Leader2) else True
 
@@ -83,14 +117,14 @@ def _add_arrow(dimstyle : r3d.DimensionStyle, pt : PartType, plane : r3d.Plane, 
         # rotate tip_plane so we get correct orientation of arrowhead
         tip_plane = _rotate_plane_to_line(tip_plane, l)
 
-    if arrtype in (r3d.ArrowheadTypes.SolidTriangle, r3d.ArrowheadTypes.ShortTriangle, r3d.ArrowheadTypes.OpenArrow, r3d.ArrowheadTypes.LongTriangle, r3d.ArrowheadTypes.LongerTriangle):
+    if arrtype in (ARROW_TYPES.SolidTriangle, ARROW_TYPES.ShortTriangle, ARROW_TYPES.OpenArrow, ARROW_TYPES.LongTriangle, ARROW_TYPES.LongerTriangle):
         if inside and arrow == Arrow.Arrow1:
-            tip_plane = tip_plane.Rotate(math.pi, tip_plane.ZAxis)
+            tip_plane = _rotated_plane(tip_plane, math.pi, tip_plane.ZAxis)
         if not inside and arrow == Arrow.Arrow2:
-            tip_plane = tip_plane.Rotate(math.pi, tip_plane.ZAxis)
-    if arrtype in (r3d.ArrowheadTypes.Rectangle,):
+            tip_plane = _rotated_plane(tip_plane, math.pi, tip_plane.ZAxis)
+    if arrtype in (ARROW_TYPES.Rectangle,):
         if arrow == Arrow.Arrow1:
-            tip_plane = tip_plane.Rotate(math.pi, tip_plane.ZAxis)
+            tip_plane = _rotated_plane(tip_plane, math.pi, tip_plane.ZAxis)
 
     if inside:
         for i in range(0, len(arrowhead_points)):
@@ -100,7 +134,7 @@ def _add_arrow(dimstyle : r3d.DimensionStyle, pt : PartType, plane : r3d.Plane, 
 
 
 def _populate_line(dimstyle : r3d.DimensionStyle, pt : PartType, plane : r3d.Plane, bc, pt1 : r3d.Point3d, pt2 : r3d.Point3d, scale : float):
-    rhl = r3d.Line(pt1, pt2)
+    rhl = _line3d(pt1, pt2)
     if rhl.Length < 1e-6:
         return
     line = bc.splines.new('POLY')
@@ -132,13 +166,13 @@ def _add_text(dimstyle : r3d.DimensionStyle, plane : r3d.Plane, bc, pt : r3d.Poi
     pt *= scale
     plane = r3d.Plane(pt, plane.XAxis, plane.YAxis)
     if not textob:
-        xform = r3d.Transform.PlaneToPlane(r3d.Plane.WorldXY(), plane)
+        xform = r3d.Transform.PlaneToPlane(_world_xy_plane(), plane)
     else:
         textcurve.align_x = 'CENTER'
         textcurve.align_y = 'TOP'
-        plane = plane.Rotate(math.pi, plane.ZAxis)
+        plane = _rotated_plane(plane, math.pi, plane.ZAxis)
         trl = r3d.Transform.Translation(0.0, -0.05, 0.00)
-        xform = r3d.Transform.Multiply(trl, r3d.Transform.PlaneToPlane(r3d.Plane.WorldXY(), plane))
+        xform = r3d.Transform.Multiply(trl, r3d.Transform.PlaneToPlane(_world_xy_plane(), plane))
 
     bm = utils.matrix_from_xform(xform)
 
@@ -173,8 +207,8 @@ def import_dim_linear(model, dimlin, bc, scale):
     return _add_text(dimstyle, p, bc, pts["textpt"], txt, scale)
 
 
-CONVERT[r3d.AnnotationTypes.Aligned] = import_dim_linear
-CONVERT[r3d.AnnotationTypes.Rotated] = import_dim_linear
+CONVERT[ANNOTATION_TYPES.Aligned] = import_dim_linear
+CONVERT[ANNOTATION_TYPES.Rotated] = import_dim_linear
 
 
 def import_radius(model, dimrad, bc, scale):
@@ -191,8 +225,8 @@ def import_radius(model, dimrad, bc, scale):
     return _add_text(dimstyle, p, bc, pts["kneept"], txt, scale)
 
 
-CONVERT[r3d.AnnotationTypes.Radius] = import_radius
-CONVERT[r3d.AnnotationTypes.Diameter] = import_radius
+CONVERT[ANNOTATION_TYPES.Radius] = import_radius
+CONVERT[ANNOTATION_TYPES.Diameter] = import_radius
 
 
 def import_angular(model, dimang, bc, scale):
@@ -208,9 +242,9 @@ def import_angular(model, dimang, bc, scale):
         _populate_line(dimstyle, PartType.DimensionLine, p, bc, line.From, line.To, scale)
 
     # set up midline and angle addition for text plane orientation
-    arrow_line= r3d.Line(pts["arrowpt2"], pts["arrowpt1"])
+    arrow_line= _line3d(pts["arrowpt2"], pts["arrowpt1"])
     mp = arrow_line.PointAt(0.5)
-    midline = r3d.Line(mp, pts["centerpt"])
+    midline = _line3d(mp, pts["centerpt"])
     addangle = math.pi * -0.5
     if a > math.pi:
         addangle = math.pi * 1.5
@@ -262,14 +296,19 @@ def import_angular(model, dimang, bc, scale):
     return _add_text(dimstyle, textplane, bc, pts["textpt"], txt, scale)
 
 
-CONVERT[r3d.AnnotationTypes.Angular] = import_angular
-CONVERT[r3d.AnnotationTypes.Angular3pt] = import_angular
+CONVERT[ANNOTATION_TYPES.Angular] = import_angular
+CONVERT[ANNOTATION_TYPES.Angular3pt] = import_angular
 
 
 def import_leader(model, dimlead, bc, scale):
     txt = dimlead.PlainText
-    dimstyle = model.DimStyles.FindId(dimlead.DimensionStyleId)
-    pts = dimlead.Points
+    dimstyle = _find_dimstyle(model, dimlead)
+    pts = getattr(dimlead, "Points", None)
+    if pts is None:
+        # rhino3dm 9 renamed Leader.Points to Leader.Points2D.
+        pts = list(dimlead.Points2D)
+    # rhino3dm 9 returns 2D leader points; the line helpers work in 3D.
+    pts = [r3d.Point3d(p.X, p.Y, getattr(p, "Z", 0.0)) for p in pts]
     textptuv = dimlead.GetTextPoint2d(dimstyle, 1.0)
     textpt = dimlead.Plane.PointAt(textptuv.X, textptuv.Y)
 
@@ -281,17 +320,17 @@ def import_leader(model, dimlead, bc, scale):
     return _add_text(dimstyle, dimlead.Plane, bc, textpt, txt, scale)
 
 
-CONVERT[r3d.AnnotationTypes.Leader] = import_leader
+CONVERT[ANNOTATION_TYPES.Leader] = import_leader
 
 
 def import_text(model, textannotation, bc, scale):
     txt = textannotation.PlainText
-    dimstyle = model.DimStyles.FindId(textannotation.DimensionStyleId)
+    dimstyle = _find_dimstyle(model, textannotation)
     textpt = textannotation.Plane.Origin
 
     return _add_text(dimstyle, textannotation.Plane, bc, textpt, txt, scale, left=False, textob=True)
 
-CONVERT[r3d.AnnotationTypes.Text] = import_text
+CONVERT[ANNOTATION_TYPES.Text] = import_text
 
 def import_ordinate(model, dimordinate, bc, scale):
     txt = dimordinate.PlainText
@@ -299,7 +338,7 @@ def import_ordinate(model, dimordinate, bc, scale):
     pts = dimordinate.Points
     textplane = dimordinate.Plane
     displines = dimordinate.GetDisplayLines(dimstyle)
-    l = r3d.Line(pts["kinkpt1"], pts["defpt"])
+    l = _line3d(pts["kinkpt1"], pts["defpt"])
     textplane = _rotate_plane_to_line(textplane, l)
 
     for displine in displines["lines"]:
@@ -308,7 +347,7 @@ def import_ordinate(model, dimordinate, bc, scale):
     return _add_text(dimstyle, textplane, bc, pts["leaderpt"], txt, scale, left=True)
 
 
-CONVERT[r3d.AnnotationTypes.Ordinate] = import_ordinate
+CONVERT[ANNOTATION_TYPES.Ordinate] = import_ordinate
 
 
 def import_centermark(model, centermark, bc, scale):
@@ -318,15 +357,20 @@ def import_centermark(model, centermark, bc, scale):
         _populate_line(dimstyle, PartType.DimensionLine, centermark.Plane, bc, line.From, line.To, scale)
 
 
-CONVERT[r3d.AnnotationTypes.CenterMark] = import_centermark
+CONVERT[ANNOTATION_TYPES.CenterMark] = import_centermark
+
+
+def _find_dimstyle(model, annotation):
+    style = model.DimStyles.FindId(annotation.DimensionStyleId)
+    return style if style is not None else r3d.DimensionStyle()
 
 
 def import_annotation(context, ob, name, scale, options):
     if not "rh_model" in options:
-        return
+        return None
     model = options["rh_model"]
     if not model:
-        return
+        return None
     og = ob.Geometry
     oa = ob.Attributes
     text = None
@@ -335,9 +379,18 @@ def import_annotation(context, ob, name, scale, options):
     curve_data.dimensions = '2D'
     curve_data.fill_mode = 'BOTH'
 
-    if og.AnnotationType in CONVERT:
-        text = CONVERT[og.AnnotationType](model, og, curve_data, scale)
-    else:
+    handler = CONVERT.get(og.AnnotationType)
+    if handler is None:
         print(f"Annotation type {og.AnnotationType} not implemented")
+        context.blend_data.curves.remove(curve_data)
+        return None
+    try:
+        text = handler(model, og, curve_data, scale)
+    except Exception as exc:
+        # Some dimension helpers still rely on the rhino3dm 8.x point/dictionary
+        # API. Skip just that annotation instead of aborting the whole import.
+        print(f"Skipping annotation {name} ({og.AnnotationType}): {type(exc).__name__}: {exc}")
+        context.blend_data.curves.remove(curve_data)
+        return None
 
     return (curve_data, text)

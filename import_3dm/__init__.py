@@ -23,13 +23,13 @@
 
 bl_info = {
     "name": "Import Rhinoceros 3D",
-    "author": "Nathan 'jesterKing' Letwory, Joel Putnam, Tom Svilans, Lukas Fertig, Bernd Moeller",
-    "version": (0, 0, 18),
+    "author": "Nathan 'jesterKing' Letwory, Joel Putnam, Tom Svilans, Lukas Fertig, Bernd Moeller, coteo76 (fork)",
+    "version": (0, 1, 0),
     "blender": (4, 2, 0),
     "location": "File > Import > Rhinoceros 3D (.3dm)",
-    "description": "This addon lets you import Rhinoceros 3dm files in Blender 4.2 and later",
+    "description": "Import Rhino 8/9 .3dm files in Blender 4.2 and later, including Blender 5.x",
     "warning": "The importer doesn't handle all data in 3dm files yet",
-    "wiki_url": "https://github.com/jesterKing/import_3dm",
+    "wiki_url": "https://github.com/coteo76/import_3dm",
     "category": "Import-Export",
 }
 
@@ -79,8 +79,21 @@ class Import3dm(Operator, ImportHelper):
 
     import_layers_as_empties: BoolProperty(
         name="Layers as Empties",
-        description="Import iayers as empties instead of groups.",
+        description="Import layers as empties instead of collections.",
         default=True,
+    ) # type: ignore
+
+    import_layers_filter: BoolProperty(
+        name="Filter Layers",
+        description="Import only the layers matching the list below. Leave the list empty to import all layers.",
+        default=False,
+    ) # type: ignore
+
+    import_layer_names: StringProperty(
+        name="Layers",
+        description="Comma-separated layer names, full paths or wildcards, for example: Walls, Floors, Building/*, *Glass. Selecting a layer also imports its sublayers",
+        default="",
+        maxlen=4096,
     ) # type: ignore
 
     import_annotations: BoolProperty(
@@ -155,9 +168,15 @@ class Import3dm(Operator, ImportHelper):
         default=True,
     ) # type: ignore
 
+    import_instances_as_linked_duplicates: BoolProperty(
+        name="Linked Duplicates",
+        description="Import block references as linked duplicate objects sharing mesh data, easier to edit than collection instances. Nested blocks are expanded and the grid layout is not used",
+        default=False,
+    ) # type: ignore
+
     import_instances_grid_layout: BoolProperty(
         name="Grid Layout",
-        description="Lay out block definitions in a grid ",
+        description="Lay out block definitions in a grid (collection instances mode only)",
         default=False,
     ) # type: ignore
 
@@ -195,6 +214,32 @@ class Import3dm(Operator, ImportHelper):
         default=0.0001,
         min=0.0,
         subtype="DISTANCE"
+    ) # type: ignore
+
+    merge_coplanar_faces: BoolProperty(
+        name="Merge Coplanar Faces (N-Gons)",
+        description="Merge adjacent coplanar triangles and quads into n-gons. UV island boundaries are kept",
+        default=False,
+    ) # type: ignore
+
+    merge_coplanar_angle: FloatProperty(
+        name="Angle Limit",
+        description="Maximum angle between adjacent faces for them to be merged into an n-gon",
+        default=0.017453292519943295,  # 1 degree
+        min=0.0,
+        max=3.141592653589793,  # 180 degrees
+        subtype="ANGLE",
+    ) # type: ignore
+
+    import_origin_mode: EnumProperty(
+        items=(
+            ("KEEP", "Keep Rhino Coordinates", "Keep the coordinates from the .3dm file"),
+            ("CENTER", "Center Bounding Box", "Move the imported geometry so the center of its bounding box is at the world origin"),
+            ("GROUND", "Center XY, Ground Z", "Center the bounding box on X/Y and place its lowest point on Z=0"),
+        ),
+        name="Origin",
+        description="Where to place the imported geometry relative to the world origin",
+        default="KEEP",
     ) # type: ignore
 
     subD_level_viewport: IntProperty(
@@ -257,6 +302,15 @@ class Import3dm(Operator, ImportHelper):
         box.label(text="Layers")
         row = box.row()
         row.prop(self, "import_layers_as_empties")
+        row = box.row()
+        row.prop(self, "import_layers_filter")
+        col = box.column()
+        col.enabled = self.import_layers_filter
+        col.prop(self, "import_layer_names", text="")
+
+        box = layout.box()
+        box.label(text="Placement")
+        box.prop(self, "import_origin_mode")
 
         box = layout.box()
         box.label(text="Views")
@@ -274,8 +328,13 @@ class Import3dm(Operator, ImportHelper):
         box.label(text="Blocks")
         col = box.column()
         col.prop(self, "import_instances")
-        col.prop(self, "import_instances_grid_layout")
-        col.prop(self, "import_instances_grid")
+        col = box.column()
+        col.enabled = self.import_instances
+        col.prop(self, "import_instances_as_linked_duplicates")
+        grid_col = col.column()
+        grid_col.enabled = not self.import_instances_as_linked_duplicates
+        grid_col.prop(self, "import_instances_grid_layout")
+        grid_col.prop(self, "import_instances_grid")
 
         box = layout.box()
         box.label(text="Materials")
@@ -292,7 +351,12 @@ class Import3dm(Operator, ImportHelper):
         col = box.column()
         col.enabled = self.merge_by_distance
         col.prop(self, "merge_distance")
-    
+        col = box.column()
+        col.prop(self, "merge_coplanar_faces")
+        sub = col.column()
+        sub.enabled = self.merge_coplanar_faces
+        sub.prop(self, "merge_coplanar_angle")
+
     def invoke(self, context, event):
         self.files = []
         return ImportHelper.invoke_popup(self, context)

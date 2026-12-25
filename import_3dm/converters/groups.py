@@ -66,7 +66,7 @@ def handle_groups(context,attr,toplayer, import_nested_groups):
             #get the last create blender object by its id
             last_obj=None
             for o in context.blend_data.objects:
-                if o.get('rhid', None) == str(attr.Id):
+                if o.get('rhid', None) == str(utils.attribute_id(attr)):
                     last_obj=o
 
             if last_obj:

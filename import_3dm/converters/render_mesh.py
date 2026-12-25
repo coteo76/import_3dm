@@ -20,14 +20,37 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-import bpy
-import rhino3dm as r3d
-from . import utils
+import math
+
 import bpy
 import bmesh
 import bpy.app
+import rhino3dm as r3d
 
-import traceback
+from . import utils
+
+
+def _merge_coplanar_faces(mesh, angle_radians):
+    """Dissolve edges between faces whose angle is within the limit.
+
+    This turns planar grids of triangles/quads into n-gons. UVs are
+    interpolated onto the merged faces. UV seams are deliberately not used
+    as a delimiter: Rhino assigns a default per-face UV mapping to many
+    meshes, which would otherwise prevent nearly all coplanar faces from
+    merging.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    if bm.faces:
+        bmesh.ops.dissolve_limit(
+            bm,
+            angle_limit=angle_radians,
+            use_dissolve_boundaries=False,
+            verts=bm.verts[:],
+            edges=bm.edges[:],
+        )
+    bm.to_mesh(mesh)
+    bm.free()
 
 
 def import_render_mesh(context, ob, name, scale, options):
@@ -38,6 +61,8 @@ def import_render_mesh(context, ob, name, scale, options):
     oa = ob.Attributes
 
     needs_welding = options.get("merge_by_distance", False)
+    merge_coplanar = options.get("merge_coplanar_faces", False)
+    merge_coplanar_angle = options.get("merge_coplanar_angle", math.radians(1.0))
 
     msh_tex = list()
     if og.ObjectType == r3d.ObjectType.Extrusion:
@@ -48,7 +73,7 @@ def import_render_mesh(context, ob, name, scale, options):
         msh = [r3d.Mesh.CreateFromSubDControlNet(og, False)]
         msh_tex = [r3d.Mesh.CreateFromSubDControlNet(og, True)]
     elif og.ObjectType == r3d.ObjectType.Brep:
-        msh = [og.Faces[f].GetMesh(r3d.MeshType.Any) for f in range(len(og.Faces)) if type(og.Faces[f])!=list]
+        msh = [og.Faces[f].GetMesh(r3d.MeshType.Any) for f in range(len(og.Faces)) if type(og.Faces[f]) != list]
     fidx = 0
     faces = []
     vertices = []
@@ -73,9 +98,16 @@ def import_render_mesh(context, ob, name, scale, options):
         coords.extend([(m.TextureCoordinates[v].X, m.TextureCoordinates[v].Y) for v in range(len(m.TextureCoordinates))])
         vcls.extend((m.VertexColors[v][0], m.VertexColors[v][1], m.VertexColors[v][2], m.VertexColors[v][3]) for v in range(len(m.VertexColors)))
 
-    tags = utils.create_tag_dict(oa.Id, oa.Name)
+    scope = options.get("import_scope", None)
+    tags = utils.create_scoped_tag_dict(scope, utils.attribute_id(oa), oa.Name)
     mesh = utils.get_or_create_iddata(context.blend_data.meshes, tags, None)
     mesh.clear_geometry()
+    # clear_geometry does not remove UV layers/attributes on a re-import.
+    while len(mesh.uv_layers):
+        mesh.uv_layers.remove(mesh.uv_layers[0])
+    existing_color = mesh.attributes.get("RhinoColor")
+    if existing_color is not None:
+        mesh.attributes.remove(existing_color)
     mesh.from_pydata(vertices, [], faces, shade_flat=False)
 
     coords_tex = list()
@@ -103,10 +135,10 @@ def import_render_mesh(context, ob, name, scale, options):
                     elif coords:
                         # print(loop.index, loop.vertex_index, len(uvl), len(coords))
                         uvl[loop.index].uv = coords[loop.vertex_index]
-                    else:
-                        print("no tex coords")
+                    # else: no texture coordinates; keep Blender's defaults.
                 except IndexError:
                     print(name)
+                    import traceback
                     print(traceback.format_exc())
 
             mesh.validate()
@@ -133,10 +165,17 @@ def import_render_mesh(context, ob, name, scale, options):
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=merge_distance)
         bm.to_mesh(mesh)
         bm.free()
+
+    if merge_coplanar:
+        _merge_coplanar_faces(mesh, merge_coplanar_angle)
+
+    if needs_welding:
         if bpy.app.version >= (4, 1):
             mesh.set_sharp_from_angle(angle=0.523599) # 30deg
         else:
             mesh.use_auto_smooth = True
+
+    mesh.update()
 
     # done, now add object to blender
     return mesh

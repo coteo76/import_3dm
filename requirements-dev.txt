@@ -1,0 +1,3 @@
+# Only needed to regenerate the .3dm fixtures and for host-side tooling.
+# End users get rhino3dm from the bundled wheels inside the extension.
+rhino3dm==9.2.0

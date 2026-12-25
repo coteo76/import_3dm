@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+from __future__ import annotations
+
 import binascii
 import struct
 import bpy
@@ -447,12 +449,53 @@ def _name_from_embedded_filepath(efp : str) -> str:
         efpath = PurePosixPath(efp)
     return efpath.name
 
+def _embedded_file_paths(model : r3d.File3dm):
+    """List embedded file paths with rhino3dm 8.x and 9.x APIs."""
+    if hasattr(model, "EmbeddedFilePaths"):
+        return list(model.EmbeddedFilePaths())
+    embedded = getattr(model, "EmbeddedFiles", None)
+    if embedded is None:
+        return []
+    paths = []
+    for index in range(embedded.Count):
+        entry = embedded.FindIndex(index)
+        if entry is not None and entry.Filename:
+            paths.append(entry.Filename)
+    return paths
+
+
+def _find_render_material(model, instance_id):
+    """Find a render material by instance id (rhino3dm 8.x and 9.x)."""
+    render_materials = getattr(model, "RenderMaterials", None)
+    if render_materials is not None and hasattr(render_materials, "Find"):
+        try:
+            found = render_materials.Find(instance_id)
+            if found is not None:
+                return found
+        except Exception:
+            pass
+    render_content = getattr(model, "RenderContent", None)
+    if render_content is not None and hasattr(render_content, "FindId"):
+        try:
+            return render_content.FindId(instance_id)
+        except Exception:
+            pass
+    return None
+
+
+def _is_physically_based(material) -> bool:
+    flag = getattr(material, "IsPhysicallyBased", None)
+    if flag is None:
+        flag = getattr(material, "PhysicallyBased", False)
+    return bool(flag() if callable(flag) else flag)
+
+
 def handle_embedded_files(model : r3d.File3dm):
     global _model, _efps
     _model = model
     _efps = dict()
 
-    for rhino_embedded_filename in _model.EmbeddedFilePaths():
+    for rhino_embedded_filename in _embedded_file_paths(_model):
 
         if rhino_embedded_filename in _efps.keys():
             continue
@@ -497,9 +540,9 @@ def handle_materials(context, model : r3d.File3dm, materials, update):
         materials[DEFAULT_TEXT_MATERIAL] = blmat
 
     for mat in model.Materials:
-        if not mat.PhysicallyBased:
+        if not _is_physically_based(mat):
             mat.ToPhysicallyBased()
-        m = model.RenderContent.FindId(mat.RenderMaterialInstanceId)
+        m = _find_render_material(model, mat.RenderMaterialInstanceId)
 
         if not m:
             continue

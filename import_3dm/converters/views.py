@@ -25,7 +25,7 @@ from . import utils
 from mathutils import Matrix
 
 
-def handle_view(context, view, name, scale):
+def handle_view(context, view, name, scale, key=None):
         vp = view.Viewport
 
         # Construct transformation matrix
@@ -43,7 +43,7 @@ def handle_view(context, view, name, scale):
 
         lens = vp.Camera35mmLensLength
 
-        tags = utils.create_tag_dict(None, name)
+        tags = utils.create_tag_dict(None, name, key=key)
         blcam = utils.get_or_create_iddata(context.blend_data.cameras, tags, None)
 
         # Set camera to perspective or parallel
@@ -63,17 +63,23 @@ def handle_view(context, view, name, scale):
         # Return new camera
         return blobj
 
-def handle_views(context, model, layer, views, layer_name, scale):
 
-    collection_is_new = False
-    if layer_name in context.blend_data.collections:
-        viewLayer = context.blend_data.collections[layer_name]
-    else:
-        viewLayer = context.blend_data.collections.new(name=layer_name)
-        collection_is_new = True
+def _find_or_create_views_collection(context, toplayer, layer_name):
+    for child in toplayer.children:
+        if child.name == layer_name:
+            return child, False
+    view_layer = context.blend_data.collections.new(name=layer_name)
+    return view_layer, True
+
+
+def handle_views(context, model, layer, views, layer_name, scale):
+    """Import views into a Views/NamedViews collection of this import."""
+    viewLayer, collection_is_new = _find_or_create_views_collection(context, layer, layer_name)
+    scope = layer.name
 
     for v in views:
-        camera = handle_view(context, v, "RhinoView_" + v.Name, scale)
+        key = f"view:{scope}:{layer_name}:{v.Name}"
+        camera = handle_view(context, v, "RhinoView_" + v.Name, scale, key=key)
         try:
             viewLayer.objects.link(camera)
         except Exception:

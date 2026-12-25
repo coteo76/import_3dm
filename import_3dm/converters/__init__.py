@@ -34,7 +34,12 @@ from .render_mesh import import_render_mesh
 from .curve import import_curve
 from .views import handle_views
 from .groups import handle_groups
-from .instances import import_instance_reference, handle_instance_definitions, populate_instance_definitions
+from .instances import (
+    import_instance_reference,
+    import_instance_references_linked,
+    handle_instance_definitions,
+    populate_instance_definitions,
+)
 from .pointcloud import import_pointcloud
 from .annotation import import_annotation
 
@@ -92,14 +97,21 @@ def convert_object(
     text_curve = None
     text_object = None
     if ob.Geometry.ObjectType in RHINO_TYPE_TO_IMPORT:
-        data = RHINO_TYPE_TO_IMPORT[ob.Geometry.ObjectType](context, ob, name, scale, options)
+        result = RHINO_TYPE_TO_IMPORT[ob.Geometry.ObjectType](context, ob, name, scale, options)
         if ob.Geometry.ObjectType == r3d.ObjectType.Annotation:
-            text_curve = data[1]
-            data = data[0]
+            if not result or result[0] is None:
+                return None
+            text_curve = result[1]
+            data = result[0]
+        else:
+            data = result
+        if data is None:
+            return None
 
     mat_from_object = ob.Attributes.MaterialSource == r3d.ObjectMaterialSource.MaterialFromObject
 
-    tags = utils.create_tag_dict(ob.Attributes.Id, ob.Attributes.Name)
+    tags = utils.create_scoped_tag_dict(
+        options.get("import_scope"), utils.attribute_id(ob.Attributes), ob.Attributes.Name)
     if data is not None:
         data.materials.clear()
         data.materials.append(rhinomat)
@@ -121,6 +133,8 @@ def convert_object(
             texmatrix = text_curve[1]
             text_object.matrix_world = texmatrix
     else:
+        if ob.Geometry.ObjectType != r3d.ObjectType.InstanceReference:
+            return None
         blender_object = context.blend_data.objects.new(name+"_Instance", None)
         utils.tag_data(blender_object, tags)
 
@@ -166,3 +180,5 @@ def convert_object(
                     layer.objects.link(text_object)
         except Exception:
             pass
+
+    return blender_object

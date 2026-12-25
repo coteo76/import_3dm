@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Build a Rhino 8/9 snapshot fixture (.3dm + .json) for the Blender tests.
+"""Build a Rhino 8/9 snapshot + named-view fixture (.3dm + .json) for the tests.
 
 Development helper. Launch Rhino with /notemplate and:
 
@@ -91,6 +91,18 @@ def save_snapshot(name):
     exporter.wait_for_view_settle(sc.doc, min_elapsed=0.2, quiet_time=0.2)
 
 
+def save_named_view(name, view_name):
+    try:
+        if rs.IsNamedView(name):
+            rs.DeleteNamedView(name)
+        if rs.AddNamedView(name, view_name):
+            log("saved named view %s" % name)
+        else:
+            log("warning: could not save named view %s" % name)
+    except Exception as exc:
+        log("warning: could not save named view %s: %s" % (name, exc))
+
+
 def set_layer_visible(doc, layer_index, visible):
     layer = doc.Layers[layer_index]
     layer.IsVisible = visible
@@ -112,6 +124,11 @@ def clear_document(doc):
                 log("cleanup: could not delete definition %s: %s" % (idef.Name, exc))
     except Exception as exc:
         log("cleanup: definitions: %s" % exc)
+    try:
+        for index in range(doc.NamedViews.Count - 1, -1, -1):
+            doc.NamedViews.Delete(index)
+    except Exception as exc:
+        log("cleanup: named views: %s" % exc)
 
 
 def build(doc):
@@ -148,6 +165,7 @@ def build(doc):
 
     # Snapshot 1: base state, perspective camera.
     set_camera(view_name, (25, -25, 18), (8, 8, 2), 2, 50.0)
+    save_named_view(u"Camara inicial", view_name)
     save_snapshot(u"01 - Inicial")
     log("saved snapshot 01, names=%r" % list(doc.Snapshots.Names))
 
@@ -164,6 +182,7 @@ def build(doc):
     set_layer_visible(doc, details, False)
     doc.Objects.Transform(block_id, Rhino.Geometry.Transform.Translation(-4, 6, 0), True)
     set_camera(view_name, (8, 8, 40), (8, 8, 2), 1, 50.0)
+    save_named_view(u"Camara planta", view_name)
     save_snapshot(u"02 - Movido y oculto")
     log("saved snapshot 02, names=%r" % list(doc.Snapshots.Names))
 
@@ -176,6 +195,7 @@ def build(doc):
     doc.Objects.Hide(detail_id, True)
     doc.Objects.Transform(block_id, Rhino.Geometry.Transform.Translation(6, -2, 0), True)
     set_camera(view_name, (-15, 30, 12), (8, 8, 2), 2, 35.0)
+    save_named_view(u"Camara final ñ", view_name)
     save_snapshot(u"03 - Vista final ñ")
     log("saved snapshot 03, names=%r" % list(doc.Snapshots.Names))
 

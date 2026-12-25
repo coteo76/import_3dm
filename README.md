@@ -14,14 +14,17 @@ id (`import_3dm`): uninstall the upstream add-on before installing this one.
   use `ControlPoint.Weight`/`Location` from `rhino3dm 9.2` (with the old
   `ControlPoint.W` path kept for `rhino3dm 8.x`). Regression fixtures cover
   arcs, lines, polylines, NURBS circles and `PolyCurve` objects.
-- **Rhino Snapshots → Blender timeline**: a Rhino 8/9 script exports every
-  snapshot to a JSON file next to the `.3dm` (camera, layer/object visibility,
-  block and geometry positions). The Blender import dialog lets you choose the
-  layers to import, enable snapshots (only possible when a valid JSON exists,
-  off by default) and set how many frames each snapshot lasts (10 by default).
-  Each snapshot gets its own independent camera bound to a timeline marker, and
-  object visibility, position, rotation and uniform scale are keyframed with
-  constant interpolation. See [rhino/README.md](rhino/README.md).
+- **Rhino Snapshots + Named Views → Blender timeline**: a Rhino 8/9 script
+  exports every snapshot as an animation step (layer/object visibility and
+  transforms, no camera data) and every named view as camera data to a JSON v2
+  file next to the `.3dm`. The Blender import dialog lets you choose the layers
+  to import, enable snapshots (only possible when a valid JSON exists, off by
+  default) and set how many frames each snapshot lasts (10 by default). Named
+  views become independent static cameras keeping their Rhino names, while
+  snapshot states are keyframed at timeline markers without binding a camera.
+  Object transforms move smoothly between snapshot frames (Bezier,
+  auto-clamped handles); boolean visibility stays stepped. See
+  [rhino/README.md](rhino/README.md).
 - **Interactive import dialog**: choose the `.3dm`, then enable layers from a
   checklist (all selected by default), decide whether to import snapshots and
   set the frame interval. All previous import options are still available in
@@ -140,9 +143,12 @@ everything separate, even if layer or object GUIDs coincide.
    uncheck any layers you do not want, enable **Import Snapshots** (available
    only when a valid JSON is found) and set **Frames per Snapshot** (10 by
    default).
-3. Snapshot `i` is placed at frame `1 + i * x`; each snapshot has its own camera
-   object, and markers named after the snapshots bind the camera at each frame.
-   Visibility and transforms hold constant between snapshots.
+3. Snapshot `i` is placed at frame `1 + i * x` and gets a timeline marker
+   without a camera binding. Object transforms interpolate smoothly between
+   snapshot frames (Bezier with auto-clamped handles); visibility remains
+   stepped. Named views from Rhino become independent static cameras named
+   after the Rhino views in the `Named Views` collection, and the first named
+   view is set as active camera.
 
 See [rhino/README.md](rhino/README.md) for the exporter details and known
 limitations (for example, non-rigid geometry changes cannot be represented by a
@@ -180,7 +186,7 @@ bundled Python version, installs the ZIP into a temporary
 `BLENDER_USER_RESOURCES` directory and runs `test/run_tests.py` there. Your
 normal Blender preferences and extensions are not modified.
 
-The test-suite currently contains 46 tests covering:
+The test-suite currently contains 47 tests covering:
 
 - reading Rhino 8 and Rhino 9 archives and the original unit fixtures;
 - layer filtering, duplicate layer names, same-GUID imports and re-imports;
@@ -195,10 +201,12 @@ The test-suite currently contains 46 tests covering:
 - annotations and material fixtures, including a real PBR render material
   exported from Rhino (typed `GetParameter` values: `Color4f`, floats, bytes and
   bools) and a synthetic PBR handler test;
-- snapshot import from real Rhino 8 and Rhino 9 fixtures, one independent camera
-  per snapshot, timeline markers, custom frame steps, constant keyframes,
-  layer-subset imports, linked duplicates, origin modes, re-imports and
-  missing/invalid snapshot JSON handling;
+- snapshot and named-view import from Rhino 8 and Rhino 9 JSON v2 fixtures:
+  one static camera per named view keeping Rhino names, snapshot markers without
+  camera bindings, smooth transform interpolation with stepped visibility,
+  custom frame steps, layer-subset imports, linked duplicates, origin modes,
+  re-imports, rejection of JSON v1/camera data inside snapshots, and
+  missing/invalid JSON handling;
 - the import dialog's layer inventory and snapshot availability helpers plus
   its default invocation path.
 

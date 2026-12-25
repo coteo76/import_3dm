@@ -155,10 +155,21 @@ def read_3dm(
     layerids = {}
     materials = {}
 
-    # Import Views and NamedViews
+    # Import Views and NamedViews. When snapshot import is enabled with a valid
+    # JSON, named views come from JSON "views" instead (one camera per view).
+    snapshot_import = None
+    snapshot_data = None
+    snapshot_load_error = None
+    if options.get("import_snapshots", False):
+        from . import snapshots as snapshot_import
+        try:
+            snapshot_data, _ = snapshot_import.load_snapshot_data(filepath)
+        except snapshot_import.SnapshotError as exc:
+            snapshot_load_error = str(exc)
+
     if import_views:
         converters.handle_views(context, model, toplayer, model.Views, "Views", scale)
-    if import_named_views:
+    if import_named_views and snapshot_data is None:
         converters.handle_views(context, model, toplayer, model.NamedViews, "NamedViews", scale)
 
     # Handle materials
@@ -329,21 +340,25 @@ def read_3dm(
             bpy.context.view_layer.objects.active = active_object
 
     if options.get("import_snapshots", False):
-        from . import snapshots as snapshot_import
-        try:
-            report = snapshot_import.apply_snapshots(
-                context,
-                filepath=filepath,
-                toplayer=toplayer,
-                scale=scale,
-                origin_delta=origin_delta,
-                frame_step=options.get("snapshot_frame_step", 10),
-                scope=scope,
-            )
-            options["snapshot_report"] = report
-        except snapshot_import.SnapshotError as exc:
-            options["snapshot_error"] = str(exc)
-            print("Snapshots were not imported: {}".format(exc))
+        if snapshot_load_error is not None:
+            options["snapshot_error"] = snapshot_load_error
+            print("Snapshots were not imported: {}".format(snapshot_load_error))
+        else:
+            try:
+                report = snapshot_import.apply_snapshots(
+                    context,
+                    filepath=filepath,
+                    toplayer=toplayer,
+                    scale=scale,
+                    origin_delta=origin_delta,
+                    frame_step=options.get("snapshot_frame_step", 10),
+                    scope=scope,
+                    data=snapshot_data,
+                )
+                options["snapshot_report"] = report
+            except snapshot_import.SnapshotError as exc:
+                options["snapshot_error"] = str(exc)
+                print("Snapshots were not imported: {}".format(exc))
 
     converters.cleanup()
 

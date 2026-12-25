@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Export Rhino Snapshots to a JSON file next to the active .3dm document.
+"""Export Rhino Snapshots and Named Views to a JSON file next to the active .3dm.
 
 Run from Rhino 8 or Rhino 9 (desktop, not headless) with:
 
     _-RunPythonScript "path/to/export_snapshots.py"
 
-The script restores every snapshot in turn to read its camera, layer and object
+The script restores every snapshot in turn to read its layer and object
 visibility and object positions. RhinoCommon only exposes snapshot names, not
-snapshot contents, so restoring is the supported way to read them.
+snapshot contents, so restoring is the supported way to read them. Snapshot
+cameras are not captured: animation steps only contain scene state. Named views
+are read directly from the document and exported separately under "views" with
+their Rhino names and camera data.
 
 The document must be saved and have no unsaved modifications before running so
 that the captured baseline matches the .3dm file that Blender will import. The
@@ -52,9 +55,9 @@ def _text(value):
 
 
 SCHEMA = "import_3dm.snapshots"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 GENERATOR = "rhino/export_snapshots.py"
-GENERATOR_VERSION = "1.0.0"
+GENERATOR_VERSION = "2.0.0"
 
 TEMP_SNAPSHOT_BASE = "__import3dm_export_restore__"
 MAX_SAMPLE_POINTS = 128
@@ -658,14 +661,29 @@ def _capture_baseline(doc):
     return objects
 
 
-def _capture_camera(doc):
-    view = doc.Views.ActiveView
-    if view is None:
-        return None
-    vp = view.ActiveViewport
-    frustum = vp.GetFrustum()
+def _camera_from_viewport_info(vp, view_name):
+    """Build camera JSON data from a Rhino.DocObjects.ViewportInfo."""
+    try:
+        frustum = {
+            "left": _round(vp.FrustumLeft),
+            "right": _round(vp.FrustumRight),
+            "bottom": _round(vp.FrustumBottom),
+            "top": _round(vp.FrustumTop),
+            "near": _round(vp.FrustumNear),
+            "far": _round(vp.FrustumFar),
+        }
+    except Exception:
+        values = vp.GetFrustum()
+        frustum = {
+            "left": _round(values[1]),
+            "right": _round(values[2]),
+            "bottom": _round(values[3]),
+            "top": _round(values[4]),
+            "near": _round(values[5]),
+            "far": _round(values[6]),
+        }
     camera = {
-        "location": _rvec(vp.CameraLocation),
+        "location": _rpt(vp.CameraLocation),
         "direction": _rvec(vp.CameraDirection),
         "up": _rvec(vp.CameraUp),
         "x_axis": _rvec(vp.CameraX),
@@ -673,22 +691,48 @@ def _capture_camera(doc):
         "z_axis": _rvec(vp.CameraZ),
         "projection": "perspective" if vp.IsPerspectiveProjection else "parallel",
         "lens_mm": _round(vp.Camera35mmLensLength, 6),
-        "view_name": _text(vp.Name or ""),
-        "frustum": {
-            "left": _round(frustum[1]),
-            "right": _round(frustum[2]),
-            "bottom": _round(frustum[3]),
-            "top": _round(frustum[4]),
-            "near": _round(frustum[5]),
-            "far": _round(frustum[6]),
-        },
+        "view_name": _text(view_name or ""),
+        "frustum": frustum,
     }
+    viewport = [0, 0]
     try:
-        size = vp.Size
-        camera["viewport"] = [int(size.Width), int(size.Height)]
+        port = vp.GetScreenPort()
+        if port is not None:
+            width, height = int(port.Width), int(port.Height)
+            if width > 0 and height > 0:
+                viewport = [width, height]
     except Exception:
-        camera["viewport"] = [0, 0]
+        pass
+    camera["viewport"] = viewport
     return camera
+
+
+def _capture_named_views(doc):
+    """Return one view record per Rhino named view, preserving view names."""
+    views = []
+    try:
+        named_views = list(doc.NamedViews)
+    except Exception as exc:
+        raise SnapshotExportError("Could not enumerate named views: %s" % exc)
+    for index, named_view in enumerate(named_views):
+        name = _text(getattr(named_view, "Name", "") or "")
+        if not name:
+            name = u"Named View %02d" % (index + 1)
+        try:
+            viewport_info = named_view.Viewport
+            if viewport_info is None:
+                raise SnapshotExportError("named view has no viewport")
+            camera = _camera_from_viewport_info(viewport_info, name)
+        except SnapshotExportError:
+            raise
+        except Exception as exc:
+            raise SnapshotExportError("Could not read named view %r: %s" % (name, exc))
+        views.append({
+            "name": name,
+            "index": index,
+            "camera": camera,
+        })
+    return views
 
 
 def _capture_layers(doc):
@@ -702,10 +746,6 @@ def _capture_layers(doc):
 
 
 def _capture_snapshot(doc, baseline_objects):
-    camera = _capture_camera(doc)
-    if camera is None:
-        raise SnapshotExportError("No active view is available while reading the snapshot camera.")
-
     states = {}
     warnings = []
 
@@ -797,7 +837,6 @@ def _capture_snapshot(doc, baseline_objects):
             states[guid] = state
 
     return {
-        "camera": camera,
         "layers": _capture_layers(doc),
         "objects": states,
         "warnings": warnings,
@@ -815,7 +854,7 @@ def _json_path_for_document(doc):
 
 
 def export_snapshots(doc=None, output_path=None, require_saved=True, log=None):
-    """Export all snapshots of ``doc`` (default active document) to JSON.
+    """Export all snapshots and named views of ``doc`` to JSON.
 
     Returns a dictionary with the result. Raises SnapshotExportError on error.
     With ``require_saved=True`` the document must have a path and no unsaved
@@ -848,6 +887,7 @@ def export_snapshots(doc=None, output_path=None, require_saved=True, log=None):
     temp_name = _choose_temp_name(set(original_names))
     baseline_objects = _capture_baseline(doc)
     layer_infos = _layer_infos(doc)
+    named_views = _capture_named_views(doc)
 
     temp_created = False
     state_restored = False
@@ -920,6 +960,7 @@ def export_snapshots(doc=None, output_path=None, require_saved=True, log=None):
         },
         "layers": layer_infos,
         "objects": [record["meta"] for record in baseline_objects],
+        "views": named_views,
         "snapshots": snapshots,
     }
 
@@ -940,11 +981,12 @@ def export_snapshots(doc=None, output_path=None, require_saved=True, log=None):
 
     object_count = len(payload["objects"])
     warning_count = sum(len(item.get("warnings", [])) for item in snapshots)
-    log(u"import_3dm snapshots: wrote %s (%d snapshots, %d objects, %d warnings)" % (
-        output_path, len(snapshots), object_count, warning_count))
+    log(u"import_3dm snapshots: wrote %s (%d snapshots, %d views, %d objects, %d warnings)" % (
+        output_path, len(snapshots), len(named_views), object_count, warning_count))
     return {
         "path": output_path,
         "snapshot_count": len(snapshots),
+        "view_count": len(named_views),
         "object_count": object_count,
         "warning_count": warning_count,
     }

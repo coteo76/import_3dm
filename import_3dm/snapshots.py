@@ -20,15 +20,19 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""Read snapshot JSON files written by rhino/export_snapshots.py and apply
-them to the Blender scene as a stepped timeline with one camera per snapshot.
+"""Read scene JSON files written by rhino/export_snapshots.py and apply them
+to the Blender scene.
+
+Snapshots are stepped animation states (layer and object visibility plus
+object transforms). Named views from Rhino are imported as independent static
+cameras, keeping their Rhino names. Transforms are interpolated smoothly
+between snapshot frames; visibility is constant because it is boolean.
 """
 from __future__ import annotations
 
 import json
 import math
 import os
-import re
 from pathlib import Path
 
 import bpy
@@ -40,8 +44,8 @@ except Exception:  # pragma: no cover - only when running outside Blender
     rhino3dm = None
 
 SCHEMA = "import_3dm.snapshots"
-SCHEMA_VERSION = 1
-SNAPSHOT_CAMERA_COLLECTION = "Snapshot Cameras"
+SCHEMA_VERSION = 2
+NAMED_VIEWS_COLLECTION = "Named Views"
 SNAPSHOT_OWNER_PROP = "rh_snapshot_owner"
 SNAPSHOT_KIND_PROP = "rh_snapshot_kind"
 SNAPSHOT_ACTION_PROP = "rh_snapshot_action"
@@ -157,6 +161,28 @@ def _normalize_snapshot_data(data):
             "layer_id": item.get("layer_id"),
         }
 
+    raw_views = data.get("views")
+    if not isinstance(raw_views, list):
+        raise SnapshotError("Snapshot JSON has no views list")
+    views = []
+    seen_view_names = set()
+    for index, raw in enumerate(raw_views):
+        label = f"views[{index}]"
+        if not isinstance(raw, dict):
+            raise SnapshotError(f"{label} must be an object")
+        name = raw.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise SnapshotError(f"{label}.name must be a non-empty string")
+        if name in seen_view_names:
+            raise SnapshotError(f"{label}.name duplicates another named view: {name!r}")
+        seen_view_names.add(name)
+        camera = _validate_camera(raw.get("camera"), label)
+        views.append({
+            "index": index,
+            "name": name,
+            "camera": camera,
+        })
+
     raw_snapshots = data.get("snapshots")
     if not isinstance(raw_snapshots, list) or not raw_snapshots:
         raise SnapshotError("Snapshot JSON contains no snapshots")
@@ -166,10 +192,14 @@ def _normalize_snapshot_data(data):
         label = f"snapshots[{index}]"
         if not isinstance(raw, dict):
             raise SnapshotError(f"{label} must be an object")
+        if "camera" in raw:
+            raise SnapshotError(
+                f"{label}.camera is not supported in JSON version {SCHEMA_VERSION}; "
+                "cameras come from named views"
+            )
         name = raw.get("name")
         if not isinstance(name, str) or not name.strip():
             name = f"Snapshot {index + 1:02d}"
-        camera = _validate_camera(raw.get("camera"), label)
         raw_objects = raw.get("objects", {})
         if not isinstance(raw_objects, dict):
             raise SnapshotError(f"{label}.objects must be an object")
@@ -197,7 +227,6 @@ def _normalize_snapshot_data(data):
         snapshots.append({
             "index": index,
             "name": name,
-            "camera": camera,
             "layers": {str(k): bool(v) for k, v in layers.items()},
             "objects": states,
             "warnings": list(raw.get("warnings", [])) if isinstance(raw.get("warnings"), list) else [],
@@ -207,6 +236,7 @@ def _normalize_snapshot_data(data):
         "source": source,
         "layers": layer_list,
         "objects": object_meta,
+        "views": views,
         "snapshots": snapshots,
     }
 
@@ -228,6 +258,8 @@ def inspect_snapshot_file(filepath_3dm):
         "error": None,
         "count": 0,
         "names": [],
+        "view_count": 0,
+        "view_names": [],
     }
     if not info["exists"]:
         info["error"] = f"No snapshot JSON found next to the .3dm ({info['filename']})"
@@ -240,6 +272,8 @@ def inspect_snapshot_file(filepath_3dm):
     info["valid"] = True
     info["count"] = len(data["snapshots"])
     info["names"] = [item["name"] for item in data["snapshots"]]
+    info["view_count"] = len(data["views"])
+    info["view_names"] = [item["name"] for item in data["views"]]
     return info
 
 
@@ -393,19 +427,26 @@ def _iter_action_fcurves(action):
                     yield fcurve
 
 
-_SNAPSHOT_DATA_PATHS = {
+_TRANSFORM_DATA_PATHS = {
     "location", "rotation_quaternion", "rotation_euler", "scale",
-    "hide_viewport", "hide_render",
 }
+_VISIBILITY_DATA_PATHS = {"hide_viewport", "hide_render"}
 
 
-def _make_action_constant(obj):
+def _configure_action_interpolation(obj):
+    """Smooth transforms between snapshots, keep boolean visibility stepped."""
     animation_data = getattr(obj, "animation_data", None)
     action = animation_data.action if animation_data else None
     for fcurve in _iter_action_fcurves(action):
-        if fcurve.data_path in _SNAPSHOT_DATA_PATHS:
+        if fcurve.data_path in _VISIBILITY_DATA_PATHS:
             for point in fcurve.keyframe_points:
                 point.interpolation = 'CONSTANT'
+        elif fcurve.data_path in _TRANSFORM_DATA_PATHS:
+            for point in fcurve.keyframe_points:
+                point.interpolation = 'BEZIER'
+                point.handle_left_type = 'AUTO_CLAMPED'
+                point.handle_right_type = 'AUTO_CLAMPED'
+            fcurve.update()
     if action is not None:
         obj[SNAPSHOT_ACTION_PROP] = action.name
 
@@ -462,7 +503,7 @@ def _remove_scope_markers(scene, scope):
 
 
 def _cleanup_previous(context, toplayer, scope):
-    """Remove snapshot-generated cameras, animation and markers for this import."""
+    """Remove generated named-view cameras, animation and markers for this import."""
     scene = context.scene
     for obj in list(bpy.data.objects):
         if obj.get(SNAPSHOT_OWNER_PROP) != scope:
@@ -504,7 +545,7 @@ def _get_camera_collection(toplayer):
     for child in toplayer.children:
         if child.get(SNAPSHOT_KIND_PROP) == "cameras":
             return child
-    collection = bpy.data.collections.new(name=SNAPSHOT_CAMERA_COLLECTION)
+    collection = bpy.data.collections.new(name=NAMED_VIEWS_COLLECTION)
     collection[SNAPSHOT_KIND_PROP] = "cameras"
     toplayer.children.link(collection)
     return collection
@@ -555,14 +596,10 @@ def _collect_targets(toplayer):
     return targets
 
 
-def _camera_name(index, snapshot_name):
-    clean = re.sub(r"\s+", " ", snapshot_name).strip()
-    return clean or f"Snapshot {index + 1:02d}"
-
-
-def _add_camera(context, toplayer, snapshot, frame, index, scale, origin_delta, owner):
-    camera_data = snapshot["camera"]
-    name = _camera_name(index, snapshot["name"])
+def _add_view_camera(context, toplayer, view, index, scale, origin_delta, owner):
+    """Create one static Blender camera from a Rhino named view."""
+    camera_data = view["camera"]
+    name = view["name"]
     camera = bpy.data.cameras.new(name)
     if camera_data["projection"] == "perspective":
         camera.type = 'PERSP'
@@ -584,8 +621,8 @@ def _add_camera(context, toplayer, snapshot, frame, index, scale, origin_delta, 
     camera_object.matrix_world = _camera_matrix_world(camera_data, scale, origin_delta)
     camera_object[SNAPSHOT_OWNER_PROP] = owner
     camera_object[SNAPSHOT_KIND_PROP] = "camera"
-    camera_object["rh_snapshot_index"] = index
-    camera_object["rh_snapshot_frame"] = frame
+    camera_object["rh_view_index"] = index
+    camera_object["rh_view_name"] = name
     return camera_object
 
 
@@ -593,13 +630,15 @@ def _add_camera(context, toplayer, snapshot, frame, index, scale, origin_delta, 
 # apply snapshots
 # ---------------------------------------------------------------------------
 
-def apply_snapshots(context, *, filepath, toplayer, scale, origin_delta, frame_step, scope):
-    """Apply the snapshot JSON next to ``filepath`` to the imported scene.
+def apply_snapshots(context, *, filepath, toplayer, scale, origin_delta, frame_step, scope, data=None):
+    """Apply the scene JSON next to ``filepath`` to the imported scene.
 
-    Creates one camera per snapshot, one timeline marker per snapshot bound to
-    its camera, keyframes transform and visibility states at
-    ``1 + index * frame_step`` and sets constant interpolation so each snapshot
-    holds until the next one.
+    Creates one independent static camera per Rhino named view (keeping the
+    Rhino view name), one timeline marker per snapshot (without binding a
+    camera), keyframes visibility and transforms at ``1 + index * frame_step``.
+    Transform channels use smooth Bezier interpolation with auto-clamped handles;
+    boolean visibility channels stay constant. Named-view cameras never change
+    with the animation.
     """
     if frame_step is None:
         frame_step = 10
@@ -610,8 +649,12 @@ def apply_snapshots(context, *, filepath, toplayer, scale, origin_delta, frame_s
     if frame_step < 1:
         raise SnapshotError("Frames per snapshot must be at least 1")
 
-    data, json_path = load_snapshot_data(filepath)
+    if data is None:
+        data, json_path = load_snapshot_data(filepath)
+    else:
+        json_path = snapshot_json_path(filepath)
     snapshots = data["snapshots"]
+    views = data["views"]
     object_meta = data["objects"]
     scene = context.scene
     delta = Vector(origin_delta)
@@ -680,8 +723,14 @@ def apply_snapshots(context, *, filepath, toplayer, scale, origin_delta, frame_s
         if all(_matrices_close(target, baseline) for _, target in states):
             continue
         obj.rotation_mode = 'QUATERNION'
+        previous_quaternion = None
         for frame, target in states:
             obj.matrix_world = target.copy()
+            quaternion = obj.rotation_quaternion.copy()
+            if previous_quaternion is not None and quaternion.dot(previous_quaternion) < 0.0:
+                quaternion = -quaternion
+                obj.rotation_quaternion = quaternion
+            previous_quaternion = quaternion.copy()
             obj.keyframe_insert(data_path="location", frame=frame)
             obj.keyframe_insert(data_path="rotation_quaternion", frame=frame)
             obj.keyframe_insert(data_path="scale", frame=frame)
@@ -709,25 +758,26 @@ def apply_snapshots(context, *, filepath, toplayer, scale, origin_delta, frame_s
         animated_visibility_objects += 1
         _tag_snapshot_object(obj, scope)
 
-    # Constant interpolation for every generated action.
+    # Smooth transform curves and stepped visibility curves for generated actions.
     for obj in {o for objs in mapped.values() for o in objs}:
         if obj.get(SNAPSHOT_OWNER_PROP) == scope:
-            _make_action_constant(obj)
+            _configure_action_interpolation(obj)
         for child in visibility_targets.get(obj, []):
             if child.get(SNAPSHOT_OWNER_PROP) == scope:
-                _make_action_constant(child)
+                _configure_action_interpolation(child)
 
-    # One dedicated camera per snapshot + one marker binding it.
+    # One independent static camera per named view, keeping the Rhino view name.
     cameras = []
-    for index, snapshot in enumerate(snapshots):
-        camera_object = _add_camera(
-            context, toplayer, snapshot, frames[index], index, scale, delta, scope)
+    for index, view in enumerate(views):
+        camera_object = _add_view_camera(
+            context, toplayer, view, index, scale, delta, scope)
         cameras.append(camera_object)
 
+    # One marker per snapshot, intentionally without a camera binding.
     manifest = _load_marker_manifest(scene)
     for index, snapshot in enumerate(snapshots):
         marker = scene.timeline_markers.new(snapshot["name"], frame=frames[index])
-        marker.camera = cameras[index]
+        marker.camera = None
         manifest.append({
             "scope": scope,
             "name": marker.name,
@@ -745,6 +795,7 @@ def apply_snapshots(context, *, filepath, toplayer, scale, origin_delta, frame_s
     return {
         "json_path": json_path,
         "snapshots": len(snapshots),
+        "views": len(views),
         "cameras": len(cameras),
         "frames": frames,
         "animated_transform_objects": animated_transform_objects,

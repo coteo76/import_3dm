@@ -340,7 +340,7 @@ class Import3dm(Operator, ImportHelper):
 
     import_snapshots: BoolProperty(
         name="Import Snapshots",
-        description="Import camera, visibility and position snapshots from the JSON file next to the .3dm",
+        description="Import snapshot animation steps and named-view cameras from the JSON file next to the .3dm",
         default=False,
     ) # type: ignore
 
@@ -404,8 +404,9 @@ class Import3dm(Operator, ImportHelper):
             preview = ", ".join(names[:3])
             if len(names) > 3:
                 preview += ", ..."
-            self.snapshot_message = "{} snapshot(s) in {}: {}".format(
-                snapshot_info["count"], snapshot_info["filename"], preview)
+            self.snapshot_message = "{} snapshot(s), {} named view(s) in {}: {}".format(
+                snapshot_info["count"], snapshot_info.get("view_count", 0),
+                snapshot_info["filename"], preview)
         else:
             self.snapshot_message = snapshot_info.get("error") or "Snapshot JSON is not valid"
         self.import_snapshots = False
@@ -518,8 +519,9 @@ def _report_snapshot_result(operator, options):
         frames = report.get("frames") or []
         operator.report(
             {'INFO'},
-            "Imported {} snapshots with {} cameras (frames 1-{})".format(
-                report.get("snapshots", 0), report.get("cameras", 0), frames[-1] if frames else 1),
+            "Imported {} snapshots and {} named-view cameras (frames 1-{})".format(
+                report.get("snapshots", 0), report.get("views", report.get("cameras", 0)),
+                frames[-1] if frames else 1),
         )
         if report.get("missing_states"):
             operator.report(

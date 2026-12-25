@@ -1,8 +1,16 @@
-# Snapshots de Rhino → Blender
+# Snapshots y vistas guardadas de Rhino → Blender
 
 Esta carpeta contiene el script que se ejecuta **dentro de Rhino 8 o Rhino 9** para
-exportar los Snapshots del documento a un JSON que después lee el importador de
-Blender.
+exportar los Snapshots y las vistas guardadas (Named Views) del documento a un
+JSON v2 que después lee el importador de Blender.
+
+- **Snapshots** = pasos de animación: solo información de capas y objetos
+  (visibilidad y transformaciones), sin cámara.
+- **Vistas guardadas** = cámaras: se exportan en `views` con el nombre que
+  tienen en Rhino y su cámara.
+
+El importador de Blender crea una cámara estática independiente por cada vista
+guardada y anima los objetos entre los frames de los snapshots.
 
 ## 1. Exportar snapshots desde Rhino
 
@@ -25,9 +33,9 @@ Blender.
    El script es compatible con IronPython 2.7 y con Python 3. También puedes
    arrastrar `export_snapshots.py` sobre la ventana de Rhino o crear un botón
    con ese comando.
-4. El script recorre todos los snapshots, restaura cada uno, lee su estado y al
-   terminar vuelve al estado inicial. El resultado se escribe junto al `.3dm`
-   con el mismo nombre base:
+4. El script lee las vistas guardadas del documento y recorre todos los
+   snapshots: restaura cada uno, lee su estado y al terminar vuelve al estado
+   inicial. El resultado se escribe junto al `.3dm` con el mismo nombre base:
 
    ```text
    modelo.3dm  →  modelo.json
@@ -40,23 +48,51 @@ avisa y conviene cerrar el documento sin guardar.
 
 ### Qué hace internamente
 
+- Lee las vistas guardadas desde `RhinoDoc.NamedViews` sin modificar la vista
+  activa. Cada vista se guarda en `views` con su nombre de Rhino y su cámara
+  (posición, ejes, proyección, lente, frustum y tamaño de viewport).
 - RhinoCommon solo expone `RhinoDoc.Snapshots.Names`; no hay API para leer el
   contenido de un snapshot. Por eso el script usa el comando scriptable
   `_-Snapshots _Restore` para restaurar cada snapshot y leer después:
-  - la cámara de la vista activa (posición, ejes, proyección, lente, frustum);
   - la visibilidad efectiva y bloqueo de cada objeto;
   - la visibilidad de cada capa;
   - la matriz exacta `InstanceXform` de las referencias de bloque;
   - la transformación de la geometría normal, ajustando una similitud
     (traslación + rotación + escala uniforme) entre puntos de muestra del estado
     base y del snapshot restaurado.
+  Los snapshots **no incluyen cámara**.
 - Antes de empezar crea un snapshot temporal `__import3dm_export_restore__`, y
   al terminar lo restaura y lo borra.
 - Rhino 8/9 puede actualizar la vista de forma asíncrona después de restaurar.
-  El script espera hasta que la vista se estabiliza antes de leer la cámara.
+  El script espera hasta que la vista se estabiliza antes de leer el estado
+  restaurado.
 - Los objetos ocultos o en capas ocultas se consultan por GUID con
   `doc.Objects.FindId`, porque la enumeración normal de Rhino los omite.
 - El JSON se escribe primero en un fichero `.tmp` y luego se renombra.
+
+### Formato del JSON (versión 2)
+
+```json
+{
+  "schema": "import_3dm.snapshots",
+  "version": 2,
+  "views": [
+    { "name": "Camara inicial", "index": 0, "camera": { "...": "..." } }
+  ],
+  "snapshots": [
+    {
+      "name": "01 - Inicial",
+      "index": 0,
+      "layers": { "...": true },
+      "objects": { "...": { "visible": true } },
+      "warnings": []
+    }
+  ]
+}
+```
+
+No hay compatibilidad con la versión 1 anterior: el importador rechaza los JSON
+con `version: 1` y también rechaza datos `camera` dentro de un snapshot.
 
 ### Limitaciones
 
@@ -88,18 +124,28 @@ de fichero y después el diálogo de importación:
 
 Con snapshots activados se crea:
 
-- **una cámara independiente por snapshot** (no una cámara animada); cada una se
-  enlaza mediante un marcador de timeline en su frame;
+- **una cámara estática independiente por cada vista guardada de Rhino**, con el
+  mismo nombre que la vista de Rhino, en la colección `Named Views` dentro de
+  la colección del fichero importado. Las cámaras se leen de `views` en el JSON
+  y no se duplican con la importación normal de Named Views del `.3dm`; la
+  primera vista se establece como cámara activa;
+- un marcador de timeline por snapshot con su nombre, **sin cámara enlazada**;
+  las cámaras de las vistas no cambian al recorrer los frames;
 - un frame de snapshot cada `x` frames: el snapshot `i` se coloca en
   `1 + i * x` (1, 11, 21… con `x = 10`);
-- claves de visibilidad (`hide_viewport` y `hide_render`) y de transformación
-  (localización, cuaternión, escala) en cada frame de snapshot, con interpolación
-  **constante** para que el estado se mantenga hasta el siguiente snapshot;
+- claves de visibilidad (`hide_viewport` y `hide_render`) con interpolación
+  **constante** (son valores booleanos);
+- claves de transformación (localización, cuaternión, escala) con interpolación
+  **Bezier suave** y asas `AUTO_CLAMPED`, de modo que los objetos se mueven de
+  forma continua entre snapshots en lugar de saltar de un frame al siguiente.
+  El cuaternión mantiene el signo continuo entre claves para evitar giros por
+  el camino largo;
 - el rango de escena `1 .. último frame de snapshot` y la cámara activa inicial.
 
-Las cámaras se guardan en la colección `Snapshot Cameras` dentro de la colección
-del fichero importado. Reimportar el mismo fichero con snapshots sustituye las
-cámaras, marcadores y animaciones generadas por snapshots.
+Si no hay vistas guardadas en el JSON, no se crea ninguna cámara y los
+marcadores de los snapshots siguen sin cámara enlazada. Reimportar el mismo
+fichero con snapshots sustituye las cámaras de vistas, marcadores y animaciones
+generadas por snapshots.
 
 `bpy.ops.import_3dm.some_data(filepath=..., ...)` sigue funcionando sin diálogo
 para scripts. Opciones nuevas:
@@ -116,8 +162,10 @@ bpy.ops.import_3dm.some_data(
 
 ## 3. Fixtures de prueba
 
-`test/fixtures/snapshots/` contiene dos modelos reales exportados con Rhino 8 y
-Rhino 9 (`scene_r8.*` y `scene_r9.*`). Para regenerarlos:
+`test/fixtures/snapshots/` contiene dos modelos reales de Rhino 8 y Rhino 9
+(`scene_r8.*` y `scene_r9.*`); sus JSON están en formato v2. El generador crea
+tres vistas guardadas (`Camara inicial`, `Camara planta`, `Camara final ñ`) y
+tres snapshots. Para regenerarlos (se ejecuta en Rhino):
 
 ```powershell
 $env:IMPORT3DM_FIXTURE_BASE = "E:\Repositorios\import_3dm\test\fixtures\snapshots\scene_r8"

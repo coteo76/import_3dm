@@ -30,6 +30,18 @@
 
 ### Changed
 
+- Snapshot export JSON is now version 2 (no backwards compatibility with
+  version 1). Snapshots are pure animation steps with layer/object visibility
+  and transforms and no camera data. Rhino named views are exported separately
+  under `views` with their Rhino names and camera data, and Blender creates one
+  independent static camera per named view in the `Named Views` collection.
+  Timeline markers keep snapshot names but no longer bind a camera. When
+  snapshot import is enabled with valid JSON, named views are no longer
+  imported twice from the `.3dm`. Fixtures and tests were updated to JSON v2
+  (47 tests total).
+- Transform animation between snapshots is smooth: location, rotation
+  (quaternion sign continuity) and scale use Bezier interpolation with
+  auto-clamped handles. Boolean visibility channels remain stepped (`CONSTANT`).
 - Import dialog reorganized into a compact horizontal layout: layers checklist
   on the left, snapshots and all remaining options on the right, with no
   collapsible sections and no Rhino tessellation-quality controls (meshing

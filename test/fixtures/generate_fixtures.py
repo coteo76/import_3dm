@@ -274,6 +274,33 @@ def build_material_fixture():
     write_model(f, "materials.3dm", 9)
 
 
+def build_curves_fixture():
+    f = new_file()
+    layer = add_layer(f, "Curves", (30, 30, 30, 255))
+
+    def attr(name):
+        attributes = r3d.ObjectAttributes()
+        attributes.Name = name
+        attributes.LayerIndex = layer
+        return attributes
+
+    arc = r3d.Arc(r3d.Point3d(0, 0, 0), r3d.Point3d(1, 1, 0), r3d.Point3d(2, 0, 0))
+    f.Objects.AddArc(arc, attr("Arc"))
+    f.Objects.AddLine(r3d.Point3d(0, 2, 0), r3d.Point3d(2, 2, 0), attr("Line"))
+    f.Objects.AddPolyline(
+        [r3d.Point3d(0, 4, 0), r3d.Point3d(1, 4.5, 0), r3d.Point3d(2, 4, 0)],
+        attr("Polyline"))
+    circle = r3d.Circle(r3d.Point3d(5, 0, 0), 1.0)
+    f.Objects.AddCurve(r3d.NurbsCurve.CreateFromCircle(circle), attr("CircleNurbs"))
+
+    polycurve = r3d.PolyCurve()
+    polycurve.AppendSegment(r3d.LineCurve(r3d.Point3d(0, 6, 0), r3d.Point3d(1, 6, 0)))
+    polycurve.AppendSegment(
+        r3d.Arc(r3d.Point3d(1, 6, 0), r3d.Point3d(1.5, 6.5, 0), r3d.Point3d(2, 6, 0)).ToNurbsCurve())
+    f.Objects.AddCurve(polycurve, attr("PolyCurve"))
+    write_model(f, "curves.3dm", 9)
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     build_version_fixtures()
@@ -284,6 +311,7 @@ def main():
     build_ngons_fixture()
     build_annotations_fixture()
     build_material_fixture()
+    build_curves_fixture()
 
 
 if __name__ == "__main__":

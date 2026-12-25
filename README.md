@@ -8,8 +8,12 @@ This fork is maintained by [coteo76](https://github.com/coteo76) and keeps the
 original MIT license and credits. It is a personal fork with the same extension
 id (`import_3dm`): uninstall the upstream add-on before installing this one.
 
-## What is new in this fork (0.2.0)
+## What is new in this fork (0.2.1)
 
+- **Curve import fixed for rhino3dm 9**: arcs, NURBS circles and polylines now
+  use `ControlPoint.Weight`/`Location` from `rhino3dm 9.2` (with the old
+  `ControlPoint.W` path kept for `rhino3dm 8.x`). Regression fixtures cover
+  arcs, lines, polylines, NURBS circles and `PolyCurve` objects.
 - **Rhino Snapshots → Blender timeline**: a Rhino 8/9 script exports every
   snapshot to a JSON file next to the `.3dm` (camera, layer/object visibility,
   block and geometry positions). The Blender import dialog lets you choose the
@@ -73,10 +77,10 @@ wheels for Python 3.12+. Blender's extension metadata drops `abi3`
 compatibility for a package when specific `cp311` wheels are mixed into it.
 The same source is therefore packaged twice:
 
-- `import_3dm-0.2.0-blender5.1plus.zip` — Blender 5.1+ (Python 3.13,
+- `import_3dm-0.2.1-blender5.1plus.zip` — Blender 5.1+ (Python 3.13,
   `cp312-abi3` wheels). This is the package described by the manifest in
   `import_3dm/`.
-- `import_3dm-0.2.0-blender4.2-5.0.zip` — Blender 4.2–5.0 (Python 3.11,
+- `import_3dm-0.2.1-blender4.2-5.0.zip` — Blender 4.2–5.0 (Python 3.11,
   `cp311` wheels, stored in `packaging/wheels-py311/`).
 
 ### Known limitations
@@ -102,8 +106,8 @@ The same source is therefore packaged twice:
    [fork releases](https://github.com/coteo76/import_3dm/releases) (or build it
    yourself, see below).
    - Blender **5.1 or newer** (including 5.2 LTS):
-     `import_3dm-0.2.0-blender5.1plus.zip`
-   - Blender **4.2 to 5.0**: `import_3dm-0.2.0-blender4.2-5.0.zip`
+     `import_3dm-0.2.1-blender5.1plus.zip`
+   - Blender **4.2 to 5.0**: `import_3dm-0.2.1-blender4.2-5.0.zip`
 2. If the upstream *Import Rhinoceros 3D* add-on is installed, uninstall or
    disable it first: this fork intentionally uses the same extension id.
 3. In Blender open **Edit > Preferences > Add-ons** (or **Get Extensions**),
@@ -168,21 +172,23 @@ py -3.14 scripts/test_extension.py --blender "C:\Program Files\Blender Foundatio
 `scripts/build_extension.py` looks for Blender via `--blender`, the `BLENDER`
 environment variable, `PATH`, or the standard installation folders. It writes:
 
-- `dist/import_3dm-0.2.0-blender5.1plus.zip`
-- `dist/import_3dm-0.2.0-blender4.2-5.0.zip`
+- `dist/import_3dm-0.2.1-blender5.1plus.zip`
+- `dist/import_3dm-0.2.1-blender4.2-5.0.zip`
 
 `scripts/test_extension.py` chooses the variant from the Blender executable's
 bundled Python version, installs the ZIP into a temporary
 `BLENDER_USER_RESOURCES` directory and runs `test/run_tests.py` there. Your
 normal Blender preferences and extensions are not modified.
 
-The test-suite currently contains 41 tests covering:
+The test-suite currently contains 43 tests covering:
 
 - reading Rhino 8 and Rhino 9 archives and the original unit fixtures;
 - layer filtering, duplicate layer names, same-GUID imports and re-imports;
 - block collection instances, linked duplicates, nested blocks and data sharing;
 - origin modes with collection instances, linked duplicates and nested blocks;
 - n-gon merging, angle limits, UV layers and re-import;
+- curve import (arcs, lines, polylines, rational NURBS circles, polycurves)
+  and rhino3dm 8/9 control-point compatibility;
 - annotations and material fixture smoke tests;
 - snapshot import from real Rhino 8 and Rhino 9 fixtures, one independent camera
   per snapshot, timeline markers, custom frame steps, constant keyframes,

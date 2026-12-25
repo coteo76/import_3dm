@@ -67,6 +67,39 @@ def import_polyline(rcurve, bcurve, scale):
 
 CONVERT[r3d.PolylineCurve] = import_polyline
 
+def _control_point_values(point):
+    """Return Euclidean control point position and weight for rhino3dm 8/9.
+
+    In both API versions X/Y/Z are homogeneous (multiplied by the weight).
+    rhino3dm 9 renamed ControlPoint.W to ControlPoint.Weight and added
+    ControlPoint.Location with the already divided Euclidean position.
+    rhino3dm 8 only has X/Y/Z/W, so those are divided by W here.
+    """
+    weight = getattr(point, "Weight", None)
+    if weight is not None:
+        weight = float(weight)
+        location = getattr(point, "Location", None)
+        if location is not None:
+            return (float(location.X), float(location.Y), float(location.Z), weight)
+        if weight != 0.0 and weight != 1.0:
+            return (
+                float(point.X) / weight,
+                float(point.Y) / weight,
+                float(point.Z) / weight,
+                weight,
+            )
+        return (float(point.X), float(point.Y), float(point.Z), weight)
+    weight = float(getattr(point, "W", 1.0))
+    if weight != 0.0 and weight != 1.0:
+        return (
+            float(point.X) / weight,
+            float(point.Y) / weight,
+            float(point.Z) / weight,
+            weight,
+        )
+    return (float(point.X), float(point.Y), float(point.Z), weight)
+
+
 def import_nurbs_curve(rcurve, bcurve, scale, is_arc = False):
     # create a list of points where
     # we ensure we don't have duplicates. Rhino curves
@@ -74,39 +107,29 @@ def import_nurbs_curve(rcurve, bcurve, scale, is_arc = False):
     seen_pts = set()
     pts = list()
     for _p in rcurve.Points:
-        p = (_p.X, _p.Y, _p.Z, _p.W)
+        # Store Euclidean coordinates and the weight; Blender expects
+        # weighted control points in this form for rational NURBS curves.
+        p = _control_point_values(_p)
         if not p in seen_pts:
-            pts.append(_p)
+            pts.append(p)
             seen_pts.add(p)
     N = len(pts)
+    if N == 0:
+        return
+
+    if rcurve.IsRational and rcurve.IsClosed:
+        is_arc = True
 
     nurbs = bcurve.splines.new('NURBS')
-
-    N = len(pts)
 
     # creating a new spline already adds one point, so add
     # here only N-1 points
     nurbs.points.add(N - 1)
 
-
-    # if we have a rational curve we may need to adjust control points with their
-    # weights. Otherwise we'll get completely weird curves in Blender.
-    # dividing the CVs with their weights gives what we are looking for.
-    if rcurve.IsRational:
-        if rcurve.IsClosed:
-            is_arc = True
-        _pts = pts[:]
-        pts = list()
-        for _p in _pts:
-            w = 1 / _p.W
-            p3d = r3d.Point3d(_p.X, _p.Y, _p.Z) * w
-            pts.append(r3d.Point4d(p3d.X, p3d.Y, p3d.Z, _p.W))
-
-
     # add the CVs to the Blender NURBS curve
     for i in range(0, N):
-        rpt = pts[i]
-        nurbs.points[i].co = (rpt.X * scale, rpt.Y * scale, rpt.Z * scale, rpt.W)
+        x, y, z, weight = pts[i]
+        nurbs.points[i].co = (x * scale, y * scale, z * scale, weight)
 
     # set relevant properties
     nurbs.resolution_u = 12

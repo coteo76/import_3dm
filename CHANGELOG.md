@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 (2026-12-25)
+
+### Fixed
+
+- Curve import with `rhino3dm 9.2`: `ControlPoint` no longer exposes `.W`.
+  Control points now read the Euclidean `Location` and `Weight` (and retain a
+  compatibility path dividing homogeneous `X/Y/Z` by `W` for `rhino3dm 8.x`).
+  This fixes `AttributeError: 'ControlPoint' object has no attribute 'W'`
+  when importing arcs, NURBS circles and other NURBS curves.
+- Added a `curves.3dm` fixture with arc, line, polyline, rational NURBS circle
+  and polycurve objects plus regression tests (43 tests total).
+
 ## 0.2.0 (2026-12-25)
 
 ### Added

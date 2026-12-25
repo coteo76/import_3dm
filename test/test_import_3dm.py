@@ -616,6 +616,99 @@ class TestAnnotations(Import3dmTestCase):
 
 
 # ---------------------------------------------------------------------------
+# Curves (rhino3dm 9 ControlPoint compatibility)
+# ---------------------------------------------------------------------------
+
+class TestCurves(Import3dmTestCase):
+    def test_arc_nurbs_line_polyline_and_polycurve_import(self):
+        import_file("curves.3dm", import_named_views=False)
+        for name in ("Arc", "Line", "Polyline", "CircleNurbs", "PolyCurve"):
+            obj = bpy.data.objects.get(name)
+            self.assertIsNotNone(obj, name)
+            self.assertEqual(obj.type, 'CURVE', name)
+
+        arc = bpy.data.objects["Arc"].data
+        self.assertEqual(len(arc.splines), 1)
+        spline = arc.splines[0]
+        self.assertEqual(spline.type, 'NURBS')
+        self.assertTrue(spline.use_bezier_u)
+        self.assertFalse(spline.use_cyclic_u)
+        arc_points = [
+            (p.co[0], p.co[1], p.co[2], p.co[3]) for p in spline.points
+        ]
+        expected_arc = [
+            (0.0, 0.0, 0.0, 1.0),
+            (0.0, 1.0, 0.0, 0.70710678),
+            (1.0, 1.0, 0.0, 1.0),
+            (2.0, 1.0, 0.0, 0.70710678),
+            (2.0, 0.0, 0.0, 1.0),
+        ]
+        self.assertEqual(len(arc_points), len(expected_arc))
+        for actual, expected in zip(arc_points, expected_arc):
+            for a, e in zip(actual, expected):
+                self.assertAlmostEqual(a, e, places=5)
+
+        circle = bpy.data.objects["CircleNurbs"].data
+        self.assertEqual(len(circle.splines), 1)
+        circle_spline = circle.splines[0]
+        self.assertEqual(circle_spline.type, 'NURBS')
+        self.assertTrue(circle_spline.use_cyclic_u)
+        self.assertTrue(circle_spline.use_bezier_u)
+        self.assertEqual(len(circle_spline.points), 8)
+        circle_points = [
+            (p.co[0], p.co[1], p.co[3]) for p in circle_spline.points
+        ]
+        expected_circle = [
+            (6.0, 0.0, 1.0), (6.0, 1.0, 0.70710678), (5.0, 1.0, 1.0),
+            (4.0, 1.0, 0.70710678), (4.0, 0.0, 1.0), (4.0, -1.0, 0.70710678),
+            (5.0, -1.0, 1.0), (6.0, -1.0, 0.70710678),
+        ]
+        for actual, expected in zip(circle_points, expected_circle):
+            for a, e in zip(actual, expected):
+                self.assertAlmostEqual(a, e, places=5)
+
+        line = bpy.data.objects["Line"].data.splines
+        self.assertEqual(len(line), 1)
+        self.assertEqual(len(line[0].points), 2)
+        self.assertVec(tuple(line[0].points[0].co[:3]), (0.0, 2.0, 0.0))
+        self.assertVec(tuple(line[0].points[1].co[:3]), (2.0, 2.0, 0.0))
+
+        polyline = bpy.data.objects["Polyline"].data.splines
+        self.assertEqual(len(polyline), 1)
+        self.assertEqual(len(polyline[0].points), 3)
+        self.assertVec(tuple(polyline[0].points[1].co[:3]), (1.0, 4.5, 0.0))
+
+        polycurve = bpy.data.objects["PolyCurve"].data.splines
+        self.assertEqual(len(polycurve), 2)
+        self.assertEqual(polycurve[0].type, 'POLY')
+        self.assertEqual(len(polycurve[0].points), 2)
+        self.assertEqual(polycurve[1].type, 'NURBS')
+        self.assertEqual(len(polycurve[1].points), 5)
+        self.assertVec(tuple(polycurve[1].points[2].co[:3]), (1.5, 6.5, 0.0))
+
+    def test_control_point_compatibility_helper(self):
+        import sys
+        curve_module = next(
+            module for name, module in sys.modules.items()
+            if name == "import_3dm.converters.curve" or name.endswith(".import_3dm.converters.curve")
+        )
+
+        class LegacyPoint:
+            X, Y, Z, W = 1.0, 2.0, 3.0, 0.5
+
+        class ModernPoint:
+            X, Y, Z, Weight = 1.0, 2.0, 3.0, 0.5
+            Location = type("Loc", (), {"X": 2.0, "Y": 4.0, "Z": 6.0})()
+
+        legacy = curve_module._control_point_values(LegacyPoint())
+        modern = curve_module._control_point_values(ModernPoint())
+        for actual, expected in zip(legacy, (2.0, 4.0, 6.0, 0.5)):
+            self.assertAlmostEqual(actual, expected)
+        for actual, expected in zip(modern, (2.0, 4.0, 6.0, 0.5)):
+            self.assertAlmostEqual(actual, expected)
+
+
+# ---------------------------------------------------------------------------
 # Snapshots
 # ---------------------------------------------------------------------------
 

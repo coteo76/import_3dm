@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Rhino snapshot exporter and fixture builder now run on both IronPython 2.7
+  (`-RunPythonScript`) and Python 3 (`-ScriptEditor _R`); removed Python
+  2-only `unicode()` calls via a shared text helper.
 - Curve import with `rhino3dm 9.2`: `ControlPoint` no longer exposes `.W`.
   Control points now read the Euclidean `Location` and `Weight` (and retain a
   compatibility path dividing homogeneous `X/Y/Z` by `W` for `rhino3dm 8.x`).

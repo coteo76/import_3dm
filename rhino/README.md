@@ -16,8 +16,15 @@ Blender.
    _-RunPythonScript "E:\Repositorios\import_3dm\rhino\export_snapshots.py"
    ```
 
-   También puedes arrastrar `export_snapshots.py` sobre la ventana de Rhino o
-   crear un botón con ese comando.
+   En Rhino 8/9 con el motor Python 3 (ScriptEditor) también funciona:
+
+   ```text
+   _-ScriptEditor _R "E:\Repositorios\import_3dm\rhino\export_snapshots.py"
+   ```
+
+   El script es compatible con IronPython 2.7 y con Python 3. También puedes
+   arrastrar `export_snapshots.py` sobre la ventana de Rhino o crear un botón
+   con ese comando.
 4. El script recorre todos los snapshots, restaura cada uno, lee su estado y al
    terminar vuelve al estado inicial. El resultado se escribe junto al `.3dm`
    con el mismo nombre base:

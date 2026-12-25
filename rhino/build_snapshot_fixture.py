@@ -40,7 +40,7 @@ _log_handle = None
 
 def log(message):
     global _log_handle
-    text = unicode(message)
+    text = exporter._text(message)
     Rhino.RhinoApp.WriteLine(text)
     log_path = os.environ.get("IMPORT3DM_FIXTURE_LOG")
     if log_path:

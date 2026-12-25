@@ -30,6 +30,27 @@ import Rhino
 import scriptcontext as sc
 from System import Guid
 
+# Rhino 8 usually runs this script with IronPython 2.7 (unicode), while
+# Rhino 9 / ScriptEditor may run Python 3 (str). Use a single text helper.
+try:
+    text_type = unicode
+except NameError:
+    text_type = str
+
+
+def _text(value):
+    if value is None:
+        return u""
+    if isinstance(value, bytes):
+        try:
+            return value.decode("utf-8", "replace")
+        except Exception:
+            return text_type(value)
+    if not isinstance(value, text_type):
+        return text_type(value)
+    return value
+
+
 SCHEMA = "import_3dm.snapshots"
 SCHEMA_VERSION = 1
 GENERATOR = "rhino/export_snapshots.py"
@@ -427,7 +448,7 @@ def _view_fingerprint(doc):
         bool(vp.IsPerspectiveProjection), bool(vp.IsParallelProjection),
     ]
     return (
-        unicode(vp.Name or ""),
+        _text(vp.Name or ""),
         tuple(round(float(value), 6) for value in values),
     )
 
@@ -471,7 +492,7 @@ def _quote_snapshot_name(name):
 
 def _snapshot_names(doc):
     try:
-        return [unicode(n) for n in doc.Snapshots.Names]
+        return [_text(n) for n in doc.Snapshots.Names]
     except Exception:
         return [str(n) for n in doc.Snapshots.Names]
 
@@ -523,7 +544,7 @@ def _layer_path(doc, layer):
     try:
         full = layer.FullPath
         if full:
-            return unicode(full)
+            return _text(full)
     except Exception:
         pass
     by_id = {}
@@ -537,7 +558,7 @@ def _layer_path(doc, layer):
         if current_id in seen:
             break
         seen.add(current_id)
-        parts.append(unicode(current.Name or ""))
+        parts.append(_text(current.Name or ""))
         parent_id = str(current.ParentLayerId)
         if parent_id not in by_id or parent_id == current_id:
             break
@@ -550,7 +571,7 @@ def _layer_infos(doc):
     for layer in _doc_layers(doc):
         result.append({
             "id": str(layer.Id),
-            "name": unicode(layer.Name or ""),
+            "name": _text(layer.Name or ""),
             "path": _layer_path(doc, layer),
         })
     return result
@@ -612,7 +633,7 @@ def _capture_baseline(doc):
         instance = _is_instance_object(obj)
         record = {
             "id": guid,
-            "name": unicode(obj.Attributes.Name or ""),
+            "name": _text(obj.Attributes.Name or ""),
             "type": _object_type_name(geom),
             "kind": "instance" if instance else "geometry",
             "layer_id": _object_layer_id(doc, obj),
@@ -623,7 +644,7 @@ def _capture_baseline(doc):
                 definition = obj.InstanceDefinition
                 if definition is not None:
                     record["definition_id"] = str(definition.Id)
-                    record["definition_name"] = unicode(definition.Name or "")
+                    record["definition_name"] = _text(definition.Name or "")
             except Exception:
                 pass
         samples = [] if instance else sample_geometry_points(geom)
@@ -652,7 +673,7 @@ def _capture_camera(doc):
         "z_axis": _rvec(vp.CameraZ),
         "projection": "perspective" if vp.IsPerspectiveProjection else "parallel",
         "lens_mm": _round(vp.Camera35mmLensLength, 6),
-        "view_name": unicode(vp.Name or ""),
+        "view_name": _text(vp.Name or ""),
         "frustum": {
             "left": _round(frustum[1]),
             "right": _round(frustum[2]),
@@ -801,7 +822,7 @@ def export_snapshots(doc=None, output_path=None, require_saved=True, log=None):
     changes so that its current state matches the .3dm file on disk.
     """
     if log is None:
-        log = lambda message: Rhino.RhinoApp.WriteLine(unicode(message))
+        log = lambda message: Rhino.RhinoApp.WriteLine(_text(message))
     if doc is None:
         doc = sc.doc
     if doc is None:

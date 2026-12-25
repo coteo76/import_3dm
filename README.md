@@ -180,7 +180,7 @@ bundled Python version, installs the ZIP into a temporary
 `BLENDER_USER_RESOURCES` directory and runs `test/run_tests.py` there. Your
 normal Blender preferences and extensions are not modified.
 
-The test-suite currently contains 43 tests covering:
+The test-suite currently contains 45 tests covering:
 
 - reading Rhino 8 and Rhino 9 archives and the original unit fixtures;
 - layer filtering, duplicate layer names, same-GUID imports and re-imports;
@@ -189,7 +189,9 @@ The test-suite currently contains 43 tests covering:
 - n-gon merging, angle limits, UV layers and re-import;
 - curve import (arcs, lines, polylines, rational NURBS circles, polycurves)
   and rhino3dm 8/9 control-point compatibility;
-- annotations and material fixture smoke tests;
+- annotations and material fixtures, including a real PBR render material
+  exported from Rhino (typed `GetParameter` values: `Color4f`, floats, bytes and
+  bools) and a synthetic PBR handler test;
 - snapshot import from real Rhino 8 and Rhino 9 fixtures, one independent camera
   per snapshot, timeline markers, custom frame steps, constant keyframes,
   layer-subset imports, linked duplicates, origin modes, re-imports and

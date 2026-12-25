@@ -95,7 +95,7 @@ def hash_material(M):
     material name and data that affects render results
     """
     crc = 13
-    crc = binascii.crc32(bytes(M.Name, "utf-8"))
+    crc = binascii.crc32(_parameter_text(M.Name).encode("utf-8"))
     crc = hash_color(M.DiffuseColor, crc)
     crc = hash_color(M.EmissionColor, crc)
     crc = hash_color(M.ReflectionColor, crc)
@@ -127,53 +127,192 @@ def srgb_eotf(srgb_color: Tuple[float, float, float, float]) -> Tuple[float, flo
     return linear_color
 
 
+def _parameter_text(value) -> str:
+    """Convert a render-content parameter to text for rhino3dm 8.x and 9.x."""
+    if value is None:
+        return ""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).decode("utf-8", "replace")
+    return str(value)
+
+
+def _parameter_bytes(value) -> bytes:
+    """Return a stable, type-aware byte representation for hashing."""
+    if value is None:
+        return b"<none>"
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return b"bytes:" + bytes(value)
+    if isinstance(value, bool):
+        return b"bool:1" if value else b"bool:0"
+    if isinstance(value, (int, float)):
+        return ("number:" + repr(float(value))).encode("utf-8")
+    if isinstance(value, str):
+        return b"str:" + value.encode("utf-8")
+    if isinstance(value, (tuple, list)):
+        return b"tuple:(" + b",".join(_parameter_bytes(v) for v in value) + b")"
+    if all(hasattr(value, attr) for attr in ("R", "G", "B")):
+        rgba = (float(value.R), float(value.G), float(value.B), float(getattr(value, "A", 1.0)))
+        return ("rgba:" + ",".join(repr(v) for v in rgba)).encode("utf-8")
+    return b"repr:" + str(value).encode("utf-8")
+
+
+def _parse_color_text(text):
+    parts = [part.strip() for part in text.replace(";", ",").split(",") if part.strip()]
+    if len(parts) < 3:
+        return None
+    try:
+        values = [float(part) for part in parts[:4]]
+    except ValueError:
+        return None
+    if len(values) == 3:
+        values.append(1.0)
+    return values
+
+
+def _normalize_color(values):
+    r, g, b = values[0], values[1], values[2]
+    a = values[3] if len(values) > 3 else 1.0
+    if max(abs(r), abs(g), abs(b)) > 1.0001:
+        # 8-bit colour components (possibly also alpha).
+        r, g, b = r / 255.0, g / 255.0, b / 255.0
+        if abs(a) > 1.0001:
+            a = a / 255.0
+    return (r, g, b, a)
+
+
+def _color_values(value):
+    """Extract an (r, g, b, a) tuple from a typed RenderContent parameter."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return _parse_color_text(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        # Some builds return text-encoded parameter values as bytes.
+        try:
+            text = raw.decode("utf-8").strip()
+            parsed = _parse_color_text(text)
+            if parsed is not None:
+                return _normalize_color(parsed)
+        except Exception:
+            pass
+        try:
+            if len(raw) == 3:
+                return _normalize_color([raw[0], raw[1], raw[2], 255.0])
+            if len(raw) == 4:
+                return _normalize_color([raw[0], raw[1], raw[2], raw[3]])
+            if len(raw) == 12:
+                vals = list(struct.unpack("<3f", raw)) + [1.0]
+                return _normalize_color(vals)
+            if len(raw) == 16:
+                return _normalize_color(list(struct.unpack("<4f", raw)))
+            if len(raw) == 24:
+                vals = list(struct.unpack("<3d", raw)) + [1.0]
+                return _normalize_color(vals)
+            if len(raw) == 32:
+                return _normalize_color(list(struct.unpack("<4d", raw)))
+        except Exception:
+            return None
+        return None
+    if all(hasattr(value, attr) for attr in ("R", "G", "B")):
+        return _normalize_color([
+            float(value.R), float(value.G), float(value.B), float(getattr(value, "A", 1.0))
+        ])
+    if isinstance(value, (tuple, list)):
+        try:
+            vals = [float(v) for v in value]
+        except (TypeError, ValueError):
+            return None
+        if len(vals) >= 3:
+            if len(vals) == 3:
+                vals.append(1.0)
+            return _normalize_color(vals[:4])
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return _normalize_color([float(value), float(value), float(value), 1.0])
+    return None
+
+
 def get_color_field(rm : r3d.RenderMaterial, field_name : str) -> Tuple[float, float, float, float]:
     """
-    Get a color field from a rhino3dm.RenderMaterial
+    Get a color field from a rhino3dm render material (8.x strings or 9.x
+    typed values such as Color4f, tuples or bytes).
     """
-    colstr = rm.GetParameter(field_name)
-    if not colstr:
+    values = _color_values(rm.GetParameter(field_name))
+    if values is None:
         return _white
-    coltup = tuple(float(f) for f in colstr.split(","))  # convert to tuple of floats
-    return srgb_eotf(coltup)
+    return srgb_eotf(values)
 
 
-def get_float_field(rm : r3d.RenderMaterial, field_name : str) -> float:
+def get_float_field(rm : r3d.RenderMaterial, field_name : str, default : float = 0.0) -> float:
     """
-    Get a float field from a rhino3dm.RenderMaterial
+    Get a float field from a rhino3dm render material.
     """
-    fl = rm.GetParameter(field_name)
-    if not fl:
-        #print(f"No float field found {field_name}")
-        return 0.0
-    return float(fl)
+    value = rm.GetParameter(field_name)
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return 1.0 if value else 0.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        value = bytes(value).decode("utf-8", "replace")
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return default
+    if all(hasattr(value, attr) for attr in ("R", "G", "B")):
+        return float(value.R)
+    if isinstance(value, (tuple, list)) and value:
+        try:
+            return float(value[0])
+        except (TypeError, ValueError):
+            return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 def get_bool_field(rm : r3d.RenderMaterial, field_name : str) -> bool:
     """
-    Get a boolean field from a rhino3dm.RenderMaterial
+    Get a boolean field from a rhino3dm render material.
     """
-    b = rm.GetParameter(field_name)
-    if not b:
-        #print(f"No bool field found {field_name}")
+    value = rm.GetParameter(field_name)
+    if value is None:
         return False
-    return bool(b)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        value = bytes(value).decode("utf-8", "replace")
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
 
 def hash_rendermaterial(M : r3d.RenderMaterial):
     """
     Hash a rhino3dm.Material. A CRC32 is calculated using the
-    material name and data that affects render results
+    material name and data that affects render results.
     """
     crc = 13
-    crc = binascii.crc32(bytes(M.Name, "utf-8"))
-    crc = binascii.crc32(bytes(M.GetParameter("pbr-base-color"), "utf-8"), crc)
-    crc = binascii.crc32(bytes(M.GetParameter("pbr-emission"), "utf-8"), crc)
-    crc = binascii.crc32(bytes(M.GetParameter("pbr-subsurface_scattering-color"), "utf-8"), crc)
-    crc = binascii.crc32(tobytes(get_float_field(M, "pbr-opacity")), crc)
-    crc = binascii.crc32(tobytes(get_float_field(M, "pbr-opacity-ior")), crc)
-    crc = binascii.crc32(tobytes(get_float_field(M, "pbr-opacity-roughness")), crc)
-    crc = binascii.crc32(tobytes(get_float_field(M, "pbr-roughness")), crc)
-    crc = binascii.crc32(tobytes(get_float_field(M, "pbr-metallic")), crc)
-    return crc
+    crc = binascii.crc32(_parameter_text(M.Name).encode("utf-8"))
+    for field_name in (
+        "pbr-base-color",
+        "pbr-emission",
+        "pbr-subsurface_scattering-color",
+    ):
+        crc = binascii.crc32(_parameter_bytes(M.GetParameter(field_name)), crc)
+    for field_name in (
+        "pbr-opacity",
+        "pbr-opacity-ior",
+        "pbr-opacity-roughness",
+        "pbr-roughness",
+        "pbr-metallic",
+    ):
+        crc = binascii.crc32(_parameter_bytes(get_float_field(M, field_name)), crc)
+    return crc & 0xFFFFFFFF
 
 
 
@@ -322,10 +461,25 @@ def _get_blender_basic_texture(pbr : PrincipledBSDFWrapper, field_name : str):
     else:
         raise ValueError(f"Unknown field name {field_name}")
 
+def _child_filename(child):
+    """Return a texture child's file name across rhino3dm 8/9 attribute names."""
+    for attr in ("FileName", "Filename"):
+        try:
+            value = getattr(child, attr)
+        except Exception:
+            continue
+        if value:
+            return _parameter_text(value)
+    return ""
+
+
 def handle_pbr_texture(rhino_material : r3d.RenderMaterial, pbr : PrincipledBSDFWrapper, field_name : str):
     rhino_tex = rhino_material.FindChild(field_name)
     if rhino_tex:
-        fp = _name_from_embedded_filepath(rhino_tex.FileName)
+        filename = _child_filename(rhino_tex)
+        if not filename:
+            return
+        fp = _name_from_embedded_filepath(filename)
         use_alpha = get_bool_field(rhino_tex, "use-alpha-channel")
         if fp in _efps.keys():
             pbr_tex = _get_blender_pbr_texture(pbr, field_name)
@@ -340,7 +494,10 @@ def handle_pbr_texture(rhino_material : r3d.RenderMaterial, pbr : PrincipledBSDF
 def handle_basic_texture(rhino_material : r3d.RenderMaterial, pbr : PrincipledBSDFWrapper, field_name : str):
     rhino_tex = rhino_material.FindChild(field_name)
     if rhino_tex:
-        fp = _name_from_embedded_filepath(rhino_tex.FileName)
+        filename = _child_filename(rhino_tex)
+        if not filename:
+            return
+        fp = _name_from_embedded_filepath(filename)
         if fp in _efps.keys():
             pbr_tex = _get_blender_basic_texture(pbr, field_name)
             img = _efps[fp]
@@ -444,6 +601,7 @@ _model = None
 _efps = None
 
 def _name_from_embedded_filepath(efp : str) -> str:
+    efp = _parameter_text(efp)
     efpath = PureWindowsPath(efp)
     if not efpath.drive:
         efpath = PurePosixPath(efp)

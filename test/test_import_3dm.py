@@ -175,6 +175,124 @@ class TestRhinoVersions(Import3dmTestCase):
         self.assertEqual(len(obj.data.polygons), 6)
         self.assertGreaterEqual(len(obj.material_slots), 1)
 
+    def _material_module(self):
+        import sys
+        return next(
+            module for name, module in sys.modules.items()
+            if name == "import_3dm.converters.material"
+            or name.endswith(".import_3dm.converters.material")
+        )
+
+    @staticmethod
+    def _srgb_eotf(values):
+        result = []
+        for value in values:
+            if value <= 0.04045:
+                result.append(value / 12.92)
+            else:
+                result.append(((value + 0.055) / 1.055) ** 2.4)
+        return tuple(result)
+
+    def test_pbr_material_fixture_imports_from_rhino(self):
+        import_file("materials_pbr.3dm")
+        obj = bpy.data.objects.get("PBRCube")
+        self.assertIsNotNone(obj)
+        self.assertEqual(obj.type, 'MESH')
+        self.assertEqual(len(obj.data.polygons), 6)
+
+        material = bpy.data.materials.get("PBR Red")
+        self.assertIsNotNone(material)
+        # Render material type rcm-basic-material, diffuse stored as Color4f
+        # (200, 40, 30) in sRGB; Blender expects linear values.
+        expected = self._srgb_eotf((200 / 255.0, 40 / 255.0, 30 / 255.0))
+        for actual, target in zip(material.diffuse_color[:3], expected):
+            self.assertAlmostEqual(actual, target, places=3)
+        self.assertIsNotNone(material.node_tree)
+        principled = next(
+            node for node in material.node_tree.nodes
+            if node.bl_idname == 'ShaderNodeBsdfPrincipled'
+        )
+        base_color = principled.inputs["Base Color"].default_value
+        for actual, target in zip(base_color[:3], expected):
+            self.assertAlmostEqual(actual, target, places=3)
+
+    def test_typed_material_parameters_and_pbr_handler(self):
+        import sys
+        material_module = self._material_module()
+
+        class FakeColor:
+            R, G, B, A = 0.8, 0.2, 0.1, 1.0
+
+        class FakeRenderMaterial:
+            TypeName = '5a8d7b9b-cdc9-49de-8c16-2ef64fb097ab'
+            Name = "Fake PBR"
+
+            def __init__(self, params):
+                self.params = params
+
+            def GetParameter(self, name):
+                return self.params.get(name)
+
+            def FindChild(self, name):
+                return None
+
+        params = {
+            "pbr-base-color": FakeColor(),
+            "pbr-emission": (0.1, 0.2, 0.3, 1.0),
+            "pbr-metallic": 0.25,
+            "pbr-roughness": b"0.4",
+            "pbr-opacity": 1.0,
+            "pbr-opacity-ior": 1.5,
+            "pbr-opacity-roughness": 0.0,
+            "pbr-specular": 0.5,
+            "pbr-alpha": 1.0,
+            "emission-multiplier": 2.0,
+            "flag_true": True,
+            "flag_str": "true",
+            "flag_bytes": b"1",
+            "flag_false": "false",
+        }
+        fake = FakeRenderMaterial(params)
+        expected_base = self._srgb_eotf((0.8, 0.2, 0.1, 1.0))
+        expected_emission = self._srgb_eotf((0.1, 0.2, 0.3, 1.0))
+
+        for actual, target in zip(material_module.get_color_field(fake, "pbr-base-color"), expected_base):
+            self.assertAlmostEqual(actual, target, places=5)
+        for actual, target in zip(material_module.get_color_field(fake, "pbr-emission"), expected_emission):
+            self.assertAlmostEqual(actual, target, places=5)
+        # Legacy 8.x string, text bytes and raw 8-bit bytes colour values.
+        legacy = FakeRenderMaterial({"c": "0.8, 0.2, 0.1, 1.0"})
+        for actual, target in zip(material_module.get_color_field(legacy, "c"), expected_base):
+            self.assertAlmostEqual(actual, target, places=5)
+        text_bytes = FakeRenderMaterial({"c": b"0.8, 0.2, 0.1, 1.0"})
+        for actual, target in zip(material_module.get_color_field(text_bytes, "c"), expected_base):
+            self.assertAlmostEqual(actual, target, places=5)
+        raw_bytes = FakeRenderMaterial({"c": bytes((255, 128, 0, 255))})
+        raw_expected = self._srgb_eotf((1.0, 128 / 255.0, 0.0, 1.0))
+        for actual, target in zip(material_module.get_color_field(raw_bytes, "c"), raw_expected):
+            self.assertAlmostEqual(actual, target, places=5)
+
+        self.assertAlmostEqual(material_module.get_float_field(fake, "pbr-metallic"), 0.25)
+        self.assertAlmostEqual(material_module.get_float_field(fake, "pbr-roughness"), 0.4)
+        self.assertAlmostEqual(material_module.get_float_field(legacy, "missing", 0.75), 0.75)
+        self.assertTrue(material_module.get_bool_field(fake, "flag_true"))
+        self.assertTrue(material_module.get_bool_field(fake, "flag_str"))
+        self.assertTrue(material_module.get_bool_field(fake, "flag_bytes"))
+        self.assertFalse(material_module.get_bool_field(fake, "flag_false"))
+        self.assertFalse(material_module.get_bool_field(fake, "missing"))
+        self.assertIsInstance(material_module.hash_rendermaterial(fake), int)
+
+        blmat = bpy.data.materials.new("Fake PBR")
+        material_module.pbr_material(fake, blmat)
+        principled = next(
+            node for node in blmat.node_tree.nodes
+            if node.bl_idname == 'ShaderNodeBsdfPrincipled'
+        )
+        for actual, target in zip(principled.inputs["Base Color"].default_value[:3], expected_base[:3]):
+            self.assertAlmostEqual(actual, target, places=4)
+        self.assertAlmostEqual(principled.inputs["Metallic"].default_value, 0.25, places=4)
+        self.assertAlmostEqual(principled.inputs["Roughness"].default_value, 0.4, places=4)
+
 
 # ---------------------------------------------------------------------------
 # Layers: filtering, duplicates and per-file isolation

@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- Material import with `rhino3dm 9.2`: `RenderMaterial.GetParameter()` now
+  returns typed values (`Color4f`, floats, bools, bytes, tuples, etc.) instead
+  of strings. Material hashing no longer fails with `TypeError: encoding
+  without a string argument`; colour, float and bool helpers accept both the
+  legacy string format and typed values, texture children support both
+  `FileName`/`Filename`, and a real PBR material fixture from Rhino is covered
+  by Blender tests (45 tests total).
 - Rhino snapshot exporter and fixture builder now run on both IronPython 2.7
   (`-RunPythonScript`) and Python 3 (`-ScriptEditor _R`); removed Python
   2-only `unicode()` calls via a shared text helper.

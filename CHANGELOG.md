@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- SubD import with `rhino3dm 9.2`: `Mesh.CreateFromSubDControlNet` no longer
+  takes a texture-coordinate boolean. The importer now uses
+  `CreateFromSubDControlNet(subd)` and
+  `CreateFromSubDControlNetWithTextureCoordinates(subd)` on 9.x (keeping the
+  old two-argument call as fallback for 8.x). Added a real SubD fixture and
+  regression test (46 tests total).
 - Material import with `rhino3dm 9.2`: `RenderMaterial.GetParameter()` now
   returns typed values (`Color4f`, floats, bools, bytes, tuples, etc.) instead
   of strings. Material hashing no longer fails with `TypeError: encoding

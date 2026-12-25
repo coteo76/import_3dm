@@ -53,6 +53,23 @@ def _merge_coplanar_faces(mesh, angle_radians):
     bm.free()
 
 
+def _subd_control_mesh(subd, with_texture_coordinates):
+    """Return the SubD control mesh for rhino3dm 8.x and 9.x.
+
+    rhino3dm 9 removed the boolean argument from CreateFromSubDControlNet and
+    added CreateFromSubDControlNetWithTextureCoordinates as a separate call.
+    """
+    if with_texture_coordinates:
+        creator = getattr(r3d.Mesh, "CreateFromSubDControlNetWithTextureCoordinates", None)
+        if creator is not None:
+            return creator(subd)
+        return r3d.Mesh.CreateFromSubDControlNet(subd, True)
+    try:
+        return r3d.Mesh.CreateFromSubDControlNet(subd)
+    except TypeError:
+        return r3d.Mesh.CreateFromSubDControlNet(subd, False)
+
+
 def import_render_mesh(context, ob, name, scale, options):
     # concatenate all meshes from all (brep) faces,
     # adjust vertex indices for faces accordingly
@@ -70,8 +87,8 @@ def import_render_mesh(context, ob, name, scale, options):
     elif og.ObjectType == r3d.ObjectType.Mesh:
         msh = [og]
     elif og.ObjectType == r3d.ObjectType.SubD:
-        msh = [r3d.Mesh.CreateFromSubDControlNet(og, False)]
-        msh_tex = [r3d.Mesh.CreateFromSubDControlNet(og, True)]
+        msh = [_subd_control_mesh(og, False)]
+        msh_tex = [_subd_control_mesh(og, True)]
     elif og.ObjectType == r3d.ObjectType.Brep:
         msh = [og.Faces[f].GetMesh(r3d.MeshType.Any) for f in range(len(og.Faces)) if type(og.Faces[f]) != list]
     fidx = 0

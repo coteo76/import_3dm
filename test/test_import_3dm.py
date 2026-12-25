@@ -827,6 +827,32 @@ class TestCurves(Import3dmTestCase):
 
 
 # ---------------------------------------------------------------------------
+# SubD (rhino3dm 9 CreateFromSubDControlNet signature)
+# ---------------------------------------------------------------------------
+
+class TestSubD(Import3dmTestCase):
+    def test_subd_fixture_imports_with_control_mesh_and_texture_coordinates(self):
+        import_file("subd.3dm", import_named_views=False)
+        obj = bpy.data.objects.get("SubDBox")
+        self.assertIsNotNone(obj)
+        self.assertEqual(obj.type, 'MESH')
+        mesh = obj.data
+        self.assertEqual(len(mesh.vertices), 56)
+        self.assertEqual(len(mesh.polygons), 54)
+        self.assertTrue(all(len(polygon.vertices) == 4 for polygon in mesh.polygons))
+        self.assertIn("RhinoUVMap", mesh.uv_layers)
+        self.assertEqual(len(mesh.uv_layers["RhinoUVMap"].data), len(mesh.loops))
+        self.assertEqual(len(mesh.loops), 216)
+
+        modifiers = [modifier for modifier in obj.modifiers if modifier.name == "SubD"]
+        self.assertEqual(len(modifiers), 1)
+        self.assertEqual(modifiers[0].type, 'SUBSURF')
+        self.assertEqual(modifiers[0].levels, 2)
+        self.assertEqual(modifiers[0].render_levels, 2)
+        self.assertEqual(modifiers[0].boundary_smooth, 'ALL')
+
+
+# ---------------------------------------------------------------------------
 # Snapshots
 # ---------------------------------------------------------------------------
 

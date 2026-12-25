@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.2.0 (2026-12-25)
+
+### Added
+
+- Rhino 8/9 script `rhino/export_snapshots.py` that exports Snapshots to
+  `<model>.json` next to the `.3dm`: camera, layer/object visibility, block
+  instance matrices, and fitted transforms for regular geometry.
+- Interactive two-step import: file selection followed by a dialog with a
+  checklist of layers containing objects (all selected by default).
+- Snapshots option in the import dialog: disabled when no valid `<model>.json`
+  is found, enabled otherwise, off by default; frames-per-snapshot field
+  directly below with default 10.
+- Snapshot timeline builder: one independent camera object per snapshot, one
+  timeline marker per snapshot bound to its camera, constant keyframes for
+  object visibility and transform at frames `1 + i * frames_per_snapshot`,
+  scene range update, origin-offset awareness and cleanup on re-import.
+- Explicit layer selection by GUID (`import_selected_layers`) used by the
+  dialog checklist; legacy wildcard layer filter remains available.
+- Real snapshot fixtures generated with Rhino 8.33 and Rhino 9.2, plus end-to-end
+  Blender tests (41 tests total).
+
+### Changed
+
+- Re-importing collection-instance blocks reuses the existing instance empty.
+- Re-importing linked-duplicate blocks replaces the generated copies before
+  templates are created, avoiding duplicated copies and `.001` name suffixes.
+- `bpy.ops.import_3dm.some_data` now supports `import_snapshots`,
+  `snapshot_frame_step` and explicit selected layers without opening the dialog.
+
+### Known limitations
+
+- Non-rigid geometry changes between snapshots cannot be represented by a
+  transform; the Rhino exporter falls back to translation and warns.
+- Snapshot names containing double quotes or line breaks cannot be restored by
+  the scripted Rhino command and are rejected with a clear message.
+- Restoring snapshots changes Rhino's document state; the exporter restores a
+  temporary safety snapshot and deletes it, but never saves the `.3dm`.
+
 ## 0.1.0 (2026-12-25)
 
 Personal fork of `jesterKing/import_3dm` based on upstream `0.0.18`.

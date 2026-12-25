@@ -24,7 +24,7 @@
 bl_info = {
     "name": "Import Rhinoceros 3D",
     "author": "Nathan 'jesterKing' Letwory, Joel Putnam, Tom Svilans, Lukas Fertig, Bernd Moeller, coteo76 (fork)",
-    "version": (0, 1, 0),
+    "version": (0, 2, 0),
     "blender": (4, 2, 0),
     "location": "File > Import > Rhinoceros 3D (.3dm)",
     "description": "Import Rhino 8/9 .3dm files in Blender 4.2 and later, including Blender 5.x",
@@ -36,16 +36,70 @@ bl_info = {
 # with extentions bl_info is deleted, we keep a copy of the version
 bl_info_version = bl_info["version"][:]
 
+import os
+
 import bpy
 # ImportHelper is a helper class, defines filename and
 # invoke() function which calls the file selector.
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
-from bpy.props import FloatProperty, StringProperty, BoolProperty, EnumProperty, IntProperty
-from bpy.types import Operator
+from bpy.props import (
+    FloatProperty, StringProperty, BoolProperty, EnumProperty, IntProperty,
+    CollectionProperty,
+)
+from bpy.types import Operator, PropertyGroup, UIList
 
 from typing import Any, Dict
 
 from .read3dm import read_3dm
+from . import snapshots as snapshot_import
+
+
+# Shared option names used when the dialog operator forwards settings to read_3dm.
+COMMON_OPTION_NAMES = (
+    "import_hidden_objects",
+    "import_hidden_layers",
+    "import_layers_as_empties",
+    "import_annotations",
+    "import_curves",
+    "import_meshes",
+    "import_subd",
+    "import_extrusions",
+    "import_brep",
+    "import_pointset",
+    "import_views",
+    "import_named_views",
+    "import_groups",
+    "import_nested_groups",
+    "import_instances",
+    "import_instances_as_linked_duplicates",
+    "import_instances_grid_layout",
+    "import_instances_grid",
+    "link_materials_to",
+    "update_materials",
+    "merge_by_distance",
+    "merge_distance",
+    "merge_coplanar_faces",
+    "merge_coplanar_angle",
+    "import_origin_mode",
+    "subD_level_viewport",
+    "subD_level_render",
+    "subD_boundary_smooth",
+)
+
+
+class IMPORT3DM_PG_layer_item(PropertyGroup):
+    layer_id: StringProperty(default="") # type: ignore
+    label: StringProperty(default="") # type: ignore
+    object_count: IntProperty(default=0) # type: ignore
+    selected: BoolProperty(name="Import", default=True) # type: ignore
+
+
+class IMPORT3DM_UL_layers(UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        row = layout.row(align=True)
+        row.prop(item, "selected", text="")
+        row.label(text=item.label)
+        row.label(text=str(item.object_count))
 
 
 class Import3dm(Operator, ImportHelper):
@@ -94,6 +148,14 @@ class Import3dm(Operator, ImportHelper):
         description="Comma-separated layer names, full paths or wildcards, for example: Walls, Floors, Building/*, *Glass. Selecting a layer also imports its sublayers",
         default="",
         maxlen=4096,
+    ) # type: ignore
+
+    import_selected_layers: StringProperty(
+        name="Selected Layers",
+        description="Internal: newline-separated layer GUIDs chosen in the import dialog",
+        default="",
+        options={'HIDDEN'},
+        maxlen=65536,
     ) # type: ignore
 
     import_annotations: BoolProperty(
@@ -266,100 +328,366 @@ class Import3dm(Operator, ImportHelper):
         default="ALL",
     ) # type: ignore
 
+    import_snapshots: BoolProperty(
+        name="Import Snapshots",
+        description="Import camera, visibility and position snapshots from the JSON file next to the .3dm",
+        default=False,
+    ) # type: ignore
+
+    snapshot_frame_step: IntProperty(
+        name="Frames per Snapshot",
+        description="Number of frames each snapshot remains active before the next snapshot starts",
+        default=10,
+        min=1,
+        max=100000,
+    ) # type: ignore
+
+    # Internal state used when the operator runs as the interactive options dialog.
+    use_import_dialog: BoolProperty(
+        default=False,
+        options={'HIDDEN'},
+    ) # type: ignore
+    layer_items: CollectionProperty(type=IMPORT3DM_PG_layer_item) # type: ignore
+    layer_index: IntProperty(default=0, options={'HIDDEN'}) # type: ignore
+    layers_error: StringProperty(default="", options={'HIDDEN'}) # type: ignore
+    snapshot_valid: BoolProperty(default=False, options={'HIDDEN'}) # type: ignore
+    snapshot_exists: BoolProperty(default=False, options={'HIDDEN'}) # type: ignore
+    snapshot_count: IntProperty(default=0, options={'HIDDEN'}) # type: ignore
+    snapshot_message: StringProperty(default="", options={'HIDDEN'}) # type: ignore
+
     @classmethod
     def poll(cls, context: bpy.types.Context):
         return context.mode == "OBJECT"
 
+    def _populate_dialog(self):
+        info = snapshot_import.inspect_import_dialog(self.filepath)
+        self.layer_items.clear()
+        for layer in info["layers"]:
+            item = self.layer_items.add()
+            item.layer_id = layer["id"]
+            label = layer["path"] or layer["name"]
+            if layer.get("hidden"):
+                label += "  (hidden)"
+            item.label = label
+            item.object_count = layer["object_count"]
+            item.selected = True
+        self.layer_index = 0
+        self.layers_error = info.get("layers_error") or ""
+
+        snapshot_info = info["snapshot"]
+        self.snapshot_exists = bool(snapshot_info["exists"])
+        self.snapshot_valid = bool(snapshot_info["valid"])
+        self.snapshot_count = int(snapshot_info.get("count", 0))
+        if self.snapshot_valid:
+            names = snapshot_info.get("names") or []
+            preview = ", ".join(names[:3])
+            if len(names) > 3:
+                preview += ", ..."
+            self.snapshot_message = "{} snapshot(s) in {}: {}".format(
+                snapshot_info["count"], snapshot_info["filename"], preview)
+        else:
+            self.snapshot_message = snapshot_info.get("error") or "Snapshot JSON is not valid"
+        self.import_snapshots = False
+        self.snapshot_frame_step = 10
+
+    def _execute_dialog(self, context):
+        selected_ids = [item.layer_id for item in self.layer_items if item.selected]
+        if self.layer_items and not selected_ids:
+            self.report({'WARNING'}, "Select at least one layer to import")
+            return {'CANCELLED'}
+        if not self.layer_items and self.layers_error:
+            self.report({'ERROR'}, self.layers_error)
+            return {'CANCELLED'}
+        if self.import_snapshots:
+            info = snapshot_import.inspect_snapshot_file(self.filepath)
+            if not info["valid"]:
+                self.report({'ERROR'}, info["error"] or "Snapshot JSON is not valid")
+                return {'CANCELLED'}
+
+        options = {name: getattr(self, name) for name in COMMON_OPTION_NAMES}
+        options["import_layers_filter"] = bool(self.layer_items)
+        options["import_selected_layers"] = "\n".join(selected_ids)
+        options["import_layer_names"] = ""
+        options["import_snapshots"] = self.import_snapshots
+        options["snapshot_frame_step"] = self.snapshot_frame_step
+        result = read_3dm(context, self.filepath, options)
+        _report_snapshot_result(self, options)
+        return result
+
     def execute(self, context : bpy.types.Context):
+        if self.use_import_dialog:
+            return self._execute_dialog(context)
         options = self.as_keywords()
-        # Single file import
-        return read_3dm(context, self.filepath, options)
+        if options.get("import_snapshots"):
+            info = snapshot_import.inspect_snapshot_file(self.filepath)
+            if not info["valid"]:
+                self.report({'ERROR'}, info["error"] or "Snapshot JSON is not valid")
+                return {'CANCELLED'}
+        result = read_3dm(context, self.filepath, options)
+        _report_snapshot_result(self, options)
+        return result
 
     def draw(self, _ : bpy.types.Context):
         layout = self.layout
+        if self.use_import_dialog:
+            layout.label(text="Import {}".format(os.path.basename(self.filepath)), icon='FILE')
+
+            box = layout.box()
+            box.label(text="Layers with objects", icon='OUTLINER_COLLECTION')
+            if self.layers_error:
+                box.label(text=self.layers_error, icon='ERROR')
+            elif not self.layer_items:
+                box.label(text="No layers with objects found in this file.", icon='INFO')
+            else:
+                header = box.row()
+                header.label(text="Import")
+                header.label(text="Layer")
+                header.label(text="Objects")
+                rows = min(max(len(self.layer_items), 3), 8)
+                box.template_list(
+                    "IMPORT3DM_UL_layers", "", self, "layer_items",
+                    self, "layer_index", rows=rows)
+                selected = sum(1 for item in self.layer_items if item.selected)
+                box.label(text="{} of {} layers selected".format(selected, len(self.layer_items)))
+
+            box = layout.box()
+            box.label(text="Snapshots", icon='CAMERA_DATA')
+            row = box.row()
+            row.enabled = self.snapshot_valid
+            row.prop(self, "import_snapshots", text="Import Snapshots")
+            row = box.row()
+            row.enabled = bool(self.snapshot_valid and self.import_snapshots)
+            row.prop(self, "snapshot_frame_step", text="Frames per Snapshot")
+            if self.snapshot_valid:
+                box.label(text=self.snapshot_message, icon='INFO')
+            elif self.snapshot_exists:
+                box.label(text=self.snapshot_message, icon='ERROR')
+            else:
+                box.label(text=self.snapshot_message, icon='INFO')
+
+            layout.separator()
+            _draw_compact_options(layout, self)
+            return
+
         layout.label(text="Import .3dm v{}.{}.{}".format(bl_info_version[0], bl_info_version[1], bl_info_version[2]))
-
-        box = layout.box()
-        box.label(text="Objects")
-        row = box.row()
-        col = row.column()
-        col.prop(self, "import_brep")
-        col.prop(self, "import_extrusions")
-        col.prop(self, "import_subd")
-        col.prop(self, "import_meshes")
-        col = row.column()
-        col.prop(self, "import_curves")
-        col.prop(self, "import_annotations")
-        col.prop(self, "import_pointset")
-
-        box = layout.box()
-        box.label(text="Visibility")
-        col = box.column()
-        col.prop(self, "import_hidden_objects")
-        col.prop(self, "import_hidden_layers")
-
-        box = layout.box()
-        box.label(text="Layers")
-        row = box.row()
-        row.prop(self, "import_layers_as_empties")
-        row = box.row()
-        row.prop(self, "import_layers_filter")
-        col = box.column()
-        col.enabled = self.import_layers_filter
-        col.prop(self, "import_layer_names", text="")
-
-        box = layout.box()
-        box.label(text="Placement")
-        box.prop(self, "import_origin_mode")
-
-        box = layout.box()
-        box.label(text="Views")
-        row = box.row()
-        row.prop(self, "import_views")
-        row.prop(self, "import_named_views")
-
-        box = layout.box()
-        box.label(text="Groups")
-        row = box.row()
-        row.prop(self, "import_groups")
-        row.prop(self, "import_nested_groups")
-
-        box = layout.box()
-        box.label(text="Blocks")
-        col = box.column()
-        col.prop(self, "import_instances")
-        col = box.column()
-        col.enabled = self.import_instances
-        col.prop(self, "import_instances_as_linked_duplicates")
-        grid_col = col.column()
-        grid_col.enabled = not self.import_instances_as_linked_duplicates
-        grid_col.prop(self, "import_instances_grid_layout")
-        grid_col.prop(self, "import_instances_grid")
-
-        box = layout.box()
-        box.label(text="Materials")
-        col = box.column()
-        col.prop(self, "link_materials_to")
-        col.prop(self, "update_materials")
-
-        box = layout.box()
-        box.label(text="Meshes & SubD")
-        box.prop(self, "subD_level_viewport")
-        box.prop(self, "subD_level_render")
-        box.prop(self, "subD_boundary_smooth")
-        box.prop(self, "merge_by_distance")
-        col = box.column()
-        col.enabled = self.merge_by_distance
-        col.prop(self, "merge_distance")
-        col = box.column()
-        col.prop(self, "merge_coplanar_faces")
-        sub = col.column()
-        sub.enabled = self.merge_coplanar_faces
-        sub.prop(self, "merge_coplanar_angle")
+        _draw_common_options(layout, self, show_layer_filter=True)
 
     def invoke(self, context, event):
+        if self.use_import_dialog:
+            self._populate_dialog()
+            return context.window_manager.invoke_props_dialog(self, width=560)
         self.files = []
         return ImportHelper.invoke_popup(self, context)
+
+
+def _report_snapshot_result(operator, options):
+    report = options.get("snapshot_report")
+    if report:
+        frames = report.get("frames") or []
+        operator.report(
+            {'INFO'},
+            "Imported {} snapshots with {} cameras (frames 1-{})".format(
+                report.get("snapshots", 0), report.get("cameras", 0), frames[-1] if frames else 1),
+        )
+        if report.get("missing_states"):
+            operator.report(
+                {'WARNING'},
+                "{} object states were missing in the snapshot JSON".format(report["missing_states"]),
+            )
+    error = options.get("snapshot_error")
+    if error:
+        operator.report({'WARNING'}, "Snapshots were not imported: {}".format(error))
+
+
+def _draw_common_options(layout, op, show_layer_filter=True):
+    box = layout.box()
+    box.label(text="Objects")
+    row = box.row()
+    col = row.column()
+    col.prop(op, "import_brep")
+    col.prop(op, "import_extrusions")
+    col.prop(op, "import_subd")
+    col.prop(op, "import_meshes")
+    col = row.column()
+    col.prop(op, "import_curves")
+    col.prop(op, "import_annotations")
+    col.prop(op, "import_pointset")
+
+    box = layout.box()
+    box.label(text="Visibility")
+    col = box.column()
+    col.prop(op, "import_hidden_objects")
+    col.prop(op, "import_hidden_layers")
+
+    box = layout.box()
+    box.label(text="Layers")
+    row = box.row()
+    row.prop(op, "import_layers_as_empties")
+    if show_layer_filter:
+        row = box.row()
+        row.prop(op, "import_layers_filter")
+        col = box.column()
+        col.enabled = op.import_layers_filter
+        col.prop(op, "import_layer_names", text="")
+    else:
+        box.label(text="Use the layer checklist above to choose which layers to import.", icon='INFO')
+
+    box = layout.box()
+    box.label(text="Placement")
+    box.prop(op, "import_origin_mode")
+
+    box = layout.box()
+    box.label(text="Views")
+    row = box.row()
+    row.prop(op, "import_views")
+    row.prop(op, "import_named_views")
+
+    box = layout.box()
+    box.label(text="Groups")
+    row = box.row()
+    row.prop(op, "import_groups")
+    row.prop(op, "import_nested_groups")
+
+    box = layout.box()
+    box.label(text="Blocks")
+    col = box.column()
+    col.prop(op, "import_instances")
+    col = box.column()
+    col.enabled = op.import_instances
+    col.prop(op, "import_instances_as_linked_duplicates")
+    grid_col = col.column()
+    grid_col.enabled = not op.import_instances_as_linked_duplicates
+    grid_col.prop(op, "import_instances_grid_layout")
+    grid_col.prop(op, "import_instances_grid")
+
+    box = layout.box()
+    box.label(text="Materials")
+    col = box.column()
+    col.prop(op, "link_materials_to")
+    col.prop(op, "update_materials")
+
+    box = layout.box()
+    box.label(text="Meshes & SubD")
+    box.prop(op, "subD_level_viewport")
+    box.prop(op, "subD_level_render")
+    box.prop(op, "subD_boundary_smooth")
+    box.prop(op, "merge_by_distance")
+    col = box.column()
+    col.enabled = op.merge_by_distance
+    col.prop(op, "merge_distance")
+    col = box.column()
+    col.prop(op, "merge_coplanar_faces")
+    sub = col.column()
+    sub.enabled = op.merge_coplanar_faces
+    sub.prop(op, "merge_coplanar_angle")
+
+
+def _draw_compact_options(layout, op):
+    """Compact two-column grouping of the import options for the dialog."""
+    columns = layout.row(align=True)
+    left = columns.column(align=True)
+    right = columns.column(align=True)
+
+    box = left.box()
+    box.label(text="Objects")
+    row = box.row()
+    col = row.column()
+    col.prop(op, "import_brep")
+    col.prop(op, "import_extrusions")
+    col.prop(op, "import_subd")
+    col.prop(op, "import_meshes")
+    col = row.column()
+    col.prop(op, "import_curves")
+    col.prop(op, "import_annotations")
+    col.prop(op, "import_pointset")
+
+    box = left.box()
+    box.label(text="Visibility")
+    box.prop(op, "import_hidden_objects")
+    box.prop(op, "import_hidden_layers")
+
+    box = left.box()
+    box.label(text="Blocks")
+    box.prop(op, "import_instances")
+    col = box.column()
+    col.enabled = op.import_instances
+    col.prop(op, "import_instances_as_linked_duplicates")
+    grid_col = col.column()
+    grid_col.enabled = not op.import_instances_as_linked_duplicates
+    grid_col.prop(op, "import_instances_grid_layout")
+    grid_col.prop(op, "import_instances_grid")
+
+    box = right.box()
+    box.label(text="Placement")
+    box.prop(op, "import_origin_mode", text="")
+    box.prop(op, "import_layers_as_empties")
+
+    box = right.box()
+    box.label(text="Views")
+    row = box.row()
+    row.prop(op, "import_views")
+    row.prop(op, "import_named_views")
+
+    box = right.box()
+    box.label(text="Groups")
+    row = box.row()
+    row.prop(op, "import_groups")
+    row.prop(op, "import_nested_groups")
+
+    box = right.box()
+    box.label(text="Materials")
+    box.prop(op, "link_materials_to", text="")
+    box.prop(op, "update_materials")
+
+    box = layout.box()
+    box.label(text="Meshes & SubD")
+    row = box.row()
+    col = row.column()
+    col.prop(op, "subD_level_viewport", text="SubD Viewport")
+    col.prop(op, "subD_level_render", text="SubD Render")
+    col.prop(op, "subD_boundary_smooth", text="Boundary")
+    col = row.column()
+    col.prop(op, "merge_by_distance", text="Merge Vertices")
+    sub = col.column()
+    sub.enabled = op.merge_by_distance
+    sub.prop(op, "merge_distance", text="Distance")
+    col = row.column()
+    col.prop(op, "merge_coplanar_faces", text="Coplanar N-Gons")
+    sub = col.column()
+    sub.enabled = op.merge_coplanar_faces
+    sub.prop(op, "merge_coplanar_angle", text="Angle")
+
+
+# ---------------------------------------------------------------------------
+# Two-step import dialog: choose .3dm, then choose layers and snapshot options
+# ---------------------------------------------------------------------------
+
+class IMPORT3DM_OT_select_file(Operator, ImportHelper):
+    """Choose a Rhinoceros .3dm file, then open the import options dialog"""
+    bl_idname = "import_3dm.select_file"
+    bl_label = "Import Rhinoceros 3D file"
+    bl_description = "Choose a .3dm file. Layers and snapshot options are shown in the next dialog"
+    bl_options = {'REGISTER'}
+
+    filename_ext = ".3dm"
+    filter_glob: StringProperty(
+        default="*.3dm",
+        options={'HIDDEN'},
+        maxlen=1024,
+    ) # type: ignore
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        if not self.filepath:
+            return {'CANCELLED'}
+        bpy.ops.import_3dm.some_data('INVOKE_DEFAULT', filepath=self.filepath, use_import_dialog=True)
+        return {'FINISHED'}
+
+    def draw(self, context):
+        self.layout.label(text="Select a .3dm file. Import options open in the next dialog.", icon='INFO')
 
 
 class IO_FH_3dm_import(bpy.types.FileHandler):
@@ -373,23 +701,33 @@ class IO_FH_3dm_import(bpy.types.FileHandler):
         return poll_file_object_drop(context)
 
 
-
-
 # Only needed if you want to add into a dynamic menu
 def menu_func_import(self, _ : bpy.types.Context):
-    self.layout.operator(Import3dm.bl_idname, text="Rhinoceros 3D (.3dm)")
+    self.layout.operator(IMPORT3DM_OT_select_file.bl_idname, text="Rhinoceros 3D (.3dm)")
+
+
+classes = (
+    IMPORT3DM_PG_layer_item,
+    IMPORT3DM_UL_layers,
+    Import3dm,
+    IMPORT3DM_OT_select_file,
+    IO_FH_3dm_import,
+)
 
 
 def register():
-    bpy.utils.register_class(Import3dm)
-    bpy.utils.register_class(IO_FH_3dm_import)
+    for cls in classes:
+        bpy.utils.register_class(cls)
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import)
 
 
 def unregister():
-    bpy.utils.unregister_class(Import3dm)
-    bpy.utils.unregister_class(IO_FH_3dm_import)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import)
+    for cls in reversed(classes):
+        try:
+            bpy.utils.unregister_class(cls)
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

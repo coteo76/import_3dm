@@ -3,15 +3,19 @@
 Run with scripts/test_extension.py. Tests use only the standard library
 (unittest) plus Blender's bpy/bmesh and the bundled rhino3dm.
 """
+import json
 import math
 import os
+import shutil
+import tempfile
 import unittest
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "fixtures")
+SNAPSHOT_FIXTURES = os.path.join(FIXTURES, "snapshots")
 UNITS = os.path.join(HERE, "units")
 
 GEOMETRY_TYPES = {"MESH", "CURVE", "SURFACE", "FONT", "CURVES", "POINTCLOUD", "META"}
@@ -37,7 +41,21 @@ def clear_scene():
                 datablocks.remove(block)
             except Exception:
                 pass
-    bpy.context.scene.unit_settings.scale_length = 1.0
+    for action in list(bpy.data.actions):
+        try:
+            bpy.data.actions.remove(action)
+        except Exception:
+            pass
+    scene = bpy.context.scene
+    for marker in list(scene.timeline_markers):
+        scene.timeline_markers.remove(marker)
+    if "import_3dm_snapshot_markers" in scene:
+        del scene["import_3dm_snapshot_markers"]
+    scene.camera = None
+    scene.frame_start = 1
+    scene.frame_end = 250
+    scene.frame_set(1)
+    scene.unit_settings.scale_length = 1.0
     bpy.context.view_layer.update()
 
 
@@ -595,6 +613,405 @@ class TestAnnotations(Import3dmTestCase):
         import_file("annotations.3dm", import_annotations=False)
         self.assertEqual(mesh_names(), set())
         self.assertFalse(any(obj.type in {'FONT', 'CURVE'} for obj in bpy.data.objects))
+
+
+# ---------------------------------------------------------------------------
+# Snapshots
+# ---------------------------------------------------------------------------
+
+def _iter_action_fcurves(action):
+    legacy = getattr(action, "fcurves", None)
+    if legacy is not None:
+        for fcurve in legacy:
+            yield fcurve
+        return
+    for layer in getattr(action, "layers", []):
+        for strip in getattr(layer, "strips", []):
+            for channelbag in getattr(strip, "channelbags", []):
+                for fcurve in channelbag.fcurves:
+                    yield fcurve
+
+
+def _snapshot_module():
+    import sys
+    for name, module in sys.modules.items():
+        if name == "import_3dm.snapshots" or name.endswith(".import_3dm.snapshots"):
+            return module
+    raise AssertionError("snapshot module not loaded")
+
+
+def _flat_to_matrix(flat):
+    if flat is None:
+        return Matrix.Identity(4)
+    return Matrix((
+        (flat[0], flat[1], flat[2], flat[3]),
+        (flat[4], flat[5], flat[6], flat[7]),
+        (flat[8], flat[9], flat[10], flat[11]),
+        (flat[12], flat[13], flat[14], flat[15]),
+    ))
+
+
+def _scaled_matrix(flat, scale=1.0):
+    matrix = _flat_to_matrix(flat)
+    for row in range(3):
+        matrix[row][3] *= scale
+    return matrix
+
+
+class TestSnapshots(Import3dmTestCase):
+    def _load_json(self, filename):
+        json_name = os.path.splitext(filename)[0] + ".json"
+        with open(os.path.join(SNAPSHOT_FIXTURES, json_name), "r", encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def _import_snapshot_fixture(self, filename="scene_r8.3dm", **options):
+        return import_file(filename, base=SNAPSHOT_FIXTURES, import_snapshots=True, **options)
+
+    def _snapshot_cameras(self):
+        return sorted(
+            (obj for obj in bpy.data.objects
+             if obj.get("rh_snapshot_kind") == "camera" and obj.type == 'CAMERA'),
+            key=lambda obj: obj.get("rh_snapshot_index", -1),
+        )
+
+    def _objects_for_guid(self, guid, meta):
+        result = []
+        for obj in bpy.data.objects:
+            if obj.type == 'CAMERA' or obj.get("rh_kind") == "layer":
+                continue
+            instance_id = obj.get("rhinstance_rhid")
+            if instance_id:
+                if str(instance_id) == guid:
+                    result.append(obj)
+            elif meta.get("kind") == "geometry":
+                if str(obj.get("rhid") or "") == guid:
+                    result.append(obj)
+            else:
+                # Collection-instance empties carry the instance reference GUID.
+                if str(obj.get("rhid") or "") == guid and obj.instance_collection is not None:
+                    result.append(obj)
+        return result
+
+    def assertMatrixAlmostEqual(self, actual, expected, places=4):
+        for row in range(4):
+            for col in range(4):
+                self.assertAlmostEqual(
+                    actual[row][col], expected[row][col], places=places,
+                    msg=f"matrix element [{row}][{col}] differs: {actual[row][col]} != {expected[row][col]}")
+
+    def assertSnapshotState(self, data, filename, step=10, delta=(0.0, 0.0, 0.0), scale=1.0, skip_missing=False):
+        meta_by_id = {item["id"]: item for item in data["objects"]}
+        frames = [1 + index * step for index in range(len(data["snapshots"]))]
+        offset = Vector(delta)
+        scene = bpy.context.scene
+        cameras = self._snapshot_cameras()
+        self.assertEqual(len(cameras), len(data["snapshots"]))
+
+        for index, (snapshot, frame) in enumerate(zip(data["snapshots"], frames)):
+            scene.frame_set(frame)
+
+            # Camera: dedicated object, not animated, bound by the marker.
+            camera_obj = cameras[index]
+            camera = snapshot["camera"]
+            self.assertEqual(scene.camera, camera_obj)
+            expected_location = offset + Vector(camera["location"]) * scale
+            self.assertVec(tuple(camera_obj.matrix_world.translation), tuple(expected_location))
+            self.assertIsNone(camera_obj.animation_data)
+            self.assertIsNone(camera_obj.data.animation_data)
+            self.assertEqual(
+                camera_obj.data.type,
+                'PERSP' if camera["projection"] == "perspective" else 'ORTHO')
+            if camera["projection"] == "perspective":
+                self.assertAlmostEqual(camera_obj.data.lens, camera["lens_mm"], places=3)
+            else:
+                expected_ortho = (camera["frustum"]["right"] - camera["frustum"]["left"]) * scale
+                self.assertAlmostEqual(camera_obj.data.ortho_scale, expected_ortho, places=3)
+            view_dir = (camera_obj.matrix_world.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+            expected_dir = (-Vector(camera["z_axis"])).normalized()
+            self.assertGreater(view_dir.dot(expected_dir), 0.999)
+
+            marker = scene.timeline_markers.get(snapshot["name"])
+            self.assertIsNotNone(marker)
+            self.assertEqual(marker.frame, frame)
+            self.assertEqual(marker.camera, camera_obj)
+
+            for guid, state in snapshot["objects"].items():
+                meta = meta_by_id[guid]
+                objects = self._objects_for_guid(guid, meta)
+                if not objects:
+                    if skip_missing:
+                        continue
+                    self.fail(f"No imported Blender object found for {meta.get('name')} ({guid})")
+                expected_matrix = Matrix.Translation(offset) @ _scaled_matrix(state.get("transform"), scale)
+                for obj in objects:
+                    self.assertEqual(obj.hide_viewport, not state["visible"],
+                                     f"{obj.name} viewport visibility at frame {frame}")
+                    self.assertEqual(obj.hide_render, not state["visible"],
+                                     f"{obj.name} render visibility at frame {frame}")
+                    self.assertMatrixAlmostEqual(obj.matrix_world, expected_matrix)
+
+    def _assert_constant_actions(self, scope):
+        for obj in bpy.data.objects:
+            if obj.get("rh_snapshot_owner") != scope:
+                continue
+            animation_data = obj.animation_data
+            if animation_data is None or animation_data.action is None:
+                continue
+            for fcurve in _iter_action_fcurves(animation_data.action):
+                if fcurve.data_path in {
+                    "location", "rotation_quaternion", "scale", "hide_viewport", "hide_render"}:
+                    for point in fcurve.keyframe_points:
+                        self.assertEqual(point.interpolation, 'CONSTANT',
+                                         f"{obj.name}:{fcurve.data_path} at {point.co[0]}")
+
+    def test_rhino_8_and_9_fixtures_end_to_end(self):
+        for filename in ("scene_r8.3dm", "scene_r9.3dm"):
+            with self.subTest(file=filename):
+                clear_scene()
+                data = self._load_json(filename)
+                self._import_snapshot_fixture(filename)
+                scope = os.path.splitext(filename)[0]
+                self.assertEqual(bpy.context.scene.frame_current, 1)
+                self.assertEqual(bpy.context.scene.frame_start, 1)
+                self.assertEqual(bpy.context.scene.frame_end, 21)
+                self.assertSnapshotState(data, filename, step=10)
+                self._assert_constant_actions(scope)
+                self.assertEqual(len(bpy.context.scene.timeline_markers), 3)
+                for marker in bpy.context.scene.timeline_markers:
+                    self.assertIsNotNone(marker.camera)
+
+    def test_one_independent_camera_per_snapshot(self):
+        self._import_snapshot_fixture()
+        cameras = self._snapshot_cameras()
+        self.assertEqual(len(cameras), 3)
+        self.assertEqual(len({obj.data for obj in cameras}), 3)
+        self.assertEqual([obj.name for obj in cameras],
+                         ["01 - Inicial", "02 - Movido y oculto", "03 - Vista final ñ"])
+        self.assertEqual([obj.data.type for obj in cameras], ['PERSP', 'ORTHO', 'PERSP'])
+        for camera_obj in cameras:
+            self.assertIsNone(camera_obj.animation_data)
+        markers = sorted(bpy.context.scene.timeline_markers, key=lambda marker: marker.frame)
+        self.assertEqual([marker.frame for marker in markers], [1, 11, 21])
+        self.assertEqual([marker.camera for marker in markers], cameras)
+        for frame, camera_obj in zip((1, 11, 21), cameras):
+            bpy.context.scene.frame_set(frame)
+            self.assertEqual(bpy.context.scene.camera, camera_obj)
+
+    def test_snapshot_cameras_collection(self):
+        self._import_snapshot_fixture()
+        top = bpy.data.collections["scene_r8"]
+        cam_cols = [c for c in top.children if c.name == "Snapshot Cameras"]
+        self.assertEqual(len(cam_cols), 1)
+        self.assertEqual({obj.name for obj in cam_cols[0].objects}, {c.name for c in self._snapshot_cameras()})
+
+    def test_snapshots_disabled_by_default(self):
+        import_file("scene_r8.3dm", base=SNAPSHOT_FIXTURES)
+        self.assertEqual(self._snapshot_cameras(), [])
+        self.assertEqual(len(bpy.context.scene.timeline_markers), 0)
+        self.assertEqual(len(bpy.data.actions), 0)
+        self.assertIsNone(bpy.data.objects["Tower"].animation_data)
+
+    def test_custom_frame_step(self):
+        data = self._load_json("scene_r8.3dm")
+        self._import_snapshot_fixture(snapshot_frame_step=7)
+        self.assertSnapshotState(data, "scene_r8.3dm", step=7)
+        markers = sorted(bpy.context.scene.timeline_markers, key=lambda marker: marker.frame)
+        self.assertEqual([marker.frame for marker in markers], [1, 8, 15])
+        self.assertEqual(bpy.context.scene.frame_end, 15)
+        tower = bpy.data.objects["Tower"]
+        key_frames = set()
+        for fcurve in _iter_action_fcurves(tower.animation_data.action):
+            key_frames.update(int(point.co[0]) for point in fcurve.keyframe_points)
+        self.assertEqual(key_frames, {1, 8, 15})
+
+    def test_layer_checklist_selection_with_snapshots(self):
+        data = self._load_json("scene_r8.3dm")
+        snapshots = _snapshot_module()
+        layers = snapshots.inspect_3dm_layers(os.path.join(SNAPSHOT_FIXTURES, "scene_r8.3dm"))
+        selected = [layer["id"] for layer in layers if layer["name"] in ("Ground", "Buildings")]
+        self._import_snapshot_fixture(
+            import_layers_filter=True,
+            import_selected_layers="\n".join(selected),
+        )
+        # PillarPart is the hidden template mesh of the imported block definition.
+        self.assertEqual(mesh_names(), {"Tower", "Cottage", "GroundSlab", "PillarPart"})
+        self.assertNotIn("DetailMarker", bpy.data.objects)
+        self.assertIsNotNone(bpy.data.objects["PillarBlock_Instance"])
+        self.assertSnapshotState(data, "scene_r8.3dm", step=10, skip_missing=True)
+        self.assertEqual(len(self._snapshot_cameras()), 3)
+
+    def test_single_layer_selection_with_snapshots(self):
+        snapshots = _snapshot_module()
+        layers = snapshots.inspect_3dm_layers(os.path.join(SNAPSHOT_FIXTURES, "scene_r9.3dm"))
+        ground_id = next(layer["id"] for layer in layers if layer["name"] == "Ground")
+        self._import_snapshot_fixture(
+            "scene_r9.3dm",
+            import_layers_filter=True,
+            import_selected_layers=ground_id,
+            import_instances=False,
+        )
+        visible_meshes = {name for name in mesh_names() if bpy.data.objects[name].users_collection}
+        self.assertEqual(visible_meshes, {"GroundSlab"})
+        # Snapshots are still created; only imported objects are animated.
+        self.assertEqual(len(self._snapshot_cameras()), 3)
+        scene = bpy.context.scene
+        ground = bpy.data.objects["GroundSlab"]
+        scene.frame_set(1)
+        self.assertFalse(ground.hide_viewport)
+        scene.frame_set(11)
+        self.assertTrue(ground.hide_viewport)
+        self.assertTrue(ground.hide_render)
+        scene.frame_set(21)
+        self.assertFalse(ground.hide_viewport)
+
+    def test_linked_duplicate_blocks_follow_snapshots(self):
+        data = self._load_json("scene_r8.3dm")
+        self._import_snapshot_fixture(import_instances_as_linked_duplicates=True)
+        self.assertEqual(len(self._snapshot_cameras()), 3)
+        self.assertFalse(any(
+            obj.type == 'EMPTY' and obj.instance_collection is not None
+            for obj in bpy.data.objects))
+        copies = [obj for obj in bpy.data.objects if obj.get("rhinstance_rhid")]
+        self.assertEqual(len(copies), 1)
+        self.assertEqual(copies[0].name, "PillarPart")
+        self.assertSnapshotState(data, "scene_r8.3dm", step=10)
+        instance_guid = next(
+            item["id"] for item in data["objects"] if item["kind"] == "instance")
+        self.assertEqual(copies[0].get("rhinstance_rhid"), instance_guid)
+
+    def test_origin_modes_shift_snapshots_consistently(self):
+        data = self._load_json("scene_r8.3dm")
+        for mode, delta in (("GROUND", (-10.0, -10.0, 1.0)), ("CENTER", (-10.0, -10.0, -4.5))):
+            with self.subTest(mode=mode):
+                clear_scene()
+                self._import_snapshot_fixture(import_origin_mode=mode)
+                self.assertSnapshotState(data, "scene_r8.3dm", step=10, delta=delta)
+                instance = bpy.data.objects["PillarBlock_Instance"]
+                bpy.context.scene.frame_set(11)
+                # Snapshot 2 instance matrix is translated to (10, 10, 0) in Rhino space.
+                self.assertVec(tuple(instance.matrix_world.translation),
+                               (10.0 + delta[0], 10.0 + delta[1], 0.0 + delta[2]))
+
+    def test_reimport_replaces_generated_snapshots(self):
+        self._import_snapshot_fixture()
+        self.assertEqual(len(self._snapshot_cameras()), 3)
+        self.assertEqual(len(bpy.context.scene.timeline_markers), 3)
+        self.assertEqual(len(bpy.data.actions), 5)
+        object_count = len(bpy.data.objects)
+
+        data = self._load_json("scene_r8.3dm")
+        self._import_snapshot_fixture(snapshot_frame_step=4)
+        self.assertEqual(len(bpy.data.objects), object_count)
+        self.assertEqual(len(self._snapshot_cameras()), 3)
+        self.assertEqual(len(bpy.context.scene.timeline_markers), 3)
+        self.assertEqual(len(bpy.data.actions), 5)
+        self.assertSnapshotState(data, "scene_r8.3dm", step=4)
+        markers = sorted(bpy.context.scene.timeline_markers, key=lambda marker: marker.frame)
+        self.assertEqual([marker.frame for marker in markers], [1, 5, 9])
+        self.assertEqual(bpy.context.scene.frame_end, 9)
+
+    def test_linked_duplicate_reimport_with_snapshots_replaces_copies(self):
+        self._import_snapshot_fixture(import_instances_as_linked_duplicates=True)
+        object_count = len(bpy.data.objects)
+        action_count = len(bpy.data.actions)
+        self.assertEqual(len(self._snapshot_cameras()), 3)
+        self.assertEqual(len([o for o in bpy.data.objects if o.get("rhinstance_rhid")]), 1)
+
+        data = self._load_json("scene_r8.3dm")
+        self._import_snapshot_fixture(
+            import_instances_as_linked_duplicates=True, snapshot_frame_step=5)
+        self.assertEqual(len(bpy.data.objects), object_count)
+        self.assertEqual(len(bpy.data.actions), action_count)
+        self.assertEqual(len(self._snapshot_cameras()), 3)
+        copies = [o for o in bpy.data.objects if o.get("rhinstance_rhid")]
+        self.assertEqual(len(copies), 1)
+        self.assertEqual(copies[0].name, "PillarPart")
+        self.assertSnapshotState(data, "scene_r8.3dm", step=5)
+
+    def test_dialog_operator_defaults_via_invoke(self):
+        # In background mode Blender confirms the properties dialog immediately;
+        # this exercises the dialog's population and execute paths.
+        path = os.path.join(SNAPSHOT_FIXTURES, "scene_r8.3dm")
+        result = bpy.ops.import_3dm.some_data(
+            'INVOKE_DEFAULT', filepath=path, use_import_dialog=True)
+        self.assertEqual(result, {'FINISHED'})
+        # Every layer is selected by default: all fixture meshes are imported.
+        self.assertTrue({"Tower", "Cottage", "GroundSlab", "DetailMarker", "PillarPart"} <= mesh_names())
+        self.assertIsNotNone(bpy.data.objects.get("PillarBlock_Instance"))
+        # Snapshot import is unchecked by default.
+        self.assertEqual(self._snapshot_cameras(), [])
+        self.assertEqual(len(bpy.context.scene.timeline_markers), 0)
+        self.assertEqual(len(bpy.data.actions), 0)
+
+    def test_dialog_inspection_helpers(self):
+        snapshots = _snapshot_module()
+        for filename in ("scene_r8.3dm", "scene_r9.3dm"):
+            with self.subTest(file=filename):
+                path = os.path.join(SNAPSHOT_FIXTURES, filename)
+                layers = snapshots.inspect_3dm_layers(path)
+                self.assertEqual([layer["path"] for layer in layers], ["Ground", "Buildings", "Details"])
+                self.assertEqual([layer["object_count"] for layer in layers], [1, 3, 1])
+                self.assertTrue(all(not layer["hidden"] for layer in layers))
+
+                snapshot_info = snapshots.inspect_snapshot_file(path)
+                self.assertTrue(snapshot_info["exists"])
+                self.assertTrue(snapshot_info["valid"], snapshot_info["error"])
+                self.assertEqual(snapshot_info["count"], 3)
+                self.assertEqual(snapshot_info["names"][2], "03 - Vista final ñ")
+
+                info = snapshots.inspect_import_dialog(path)
+                self.assertEqual(len(info["layers"]), 3)
+                self.assertTrue(info["snapshot"]["valid"])
+
+    def test_missing_and_invalid_snapshot_json(self):
+        snapshots = _snapshot_module()
+        with tempfile.TemporaryDirectory(prefix="import3dm-snapshots-") as tmp:
+            model_path = os.path.join(tmp, "scene_r8.3dm")
+            json_path = os.path.join(tmp, "scene_r8.json")
+            shutil.copy2(os.path.join(SNAPSHOT_FIXTURES, "scene_r8.3dm"), model_path)
+
+            # No JSON next to the model: checkbox must be disabled and explicit use must fail.
+            info = snapshots.inspect_snapshot_file(model_path)
+            self.assertFalse(info["exists"])
+            self.assertFalse(info["valid"])
+            self.assertIn("No snapshot JSON found", info["error"])
+            try:
+                result = bpy.ops.import_3dm.some_data(filepath=model_path, import_snapshots=True)
+            except RuntimeError:
+                result = {'CANCELLED'}
+            self.assertEqual(result, {'CANCELLED'})
+            self.assertEqual(len(bpy.data.objects), 0)
+
+            # Invalid JSON syntax.
+            with open(json_path, "w", encoding="utf-8") as handle:
+                handle.write("{not valid json")
+            info = snapshots.inspect_snapshot_file(model_path)
+            self.assertTrue(info["exists"])
+            self.assertFalse(info["valid"])
+            self.assertIsNotNone(info["error"])
+            try:
+                result = bpy.ops.import_3dm.some_data(filepath=model_path, import_snapshots=True)
+            except RuntimeError:
+                result = {'CANCELLED'}
+            self.assertEqual(result, {'CANCELLED'})
+            self.assertEqual(len(bpy.data.objects), 0)
+
+            # Valid JSON but unsupported schema version.
+            with open(os.path.join(SNAPSHOT_FIXTURES, "scene_r8.json"), "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            data["version"] = 99
+            with open(json_path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            info = snapshots.inspect_snapshot_file(model_path)
+            self.assertTrue(info["exists"])
+            self.assertFalse(info["valid"])
+            self.assertIn("version", info["error"])
+
+            # Without requesting snapshots, the .3dm still imports normally.
+            clear_scene()
+            import_file("scene_r8.3dm", base=SNAPSHOT_FIXTURES)
+            self.assertEqual(len(self._snapshot_cameras()), 0)
+            self.assertIn("Tower", bpy.data.objects)
 
 
 if __name__ == "__main__":

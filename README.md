@@ -8,8 +8,21 @@ This fork is maintained by [coteo76](https://github.com/coteo76) and keeps the
 original MIT license and credits. It is a personal fork with the same extension
 id (`import_3dm`): uninstall the upstream add-on before installing this one.
 
-## What is new in this fork (0.1.0)
+## What is new in this fork (0.2.0)
 
+- **Rhino Snapshots → Blender timeline**: a Rhino 8/9 script exports every
+  snapshot to a JSON file next to the `.3dm` (camera, layer/object visibility,
+  block and geometry positions). The Blender import dialog lets you choose the
+  layers to import, enable snapshots (only possible when a valid JSON exists,
+  off by default) and set how many frames each snapshot lasts (10 by default).
+  Each snapshot gets its own independent camera bound to a timeline marker, and
+  object visibility, position, rotation and uniform scale are keyframed with
+  constant interpolation. See [rhino/README.md](rhino/README.md).
+- **Interactive import dialog**: choose the `.3dm`, then enable layers from a
+  checklist (all selected by default), decide whether to import snapshots and
+  set the frame interval. All previous import options are still available in
+  the same dialog. `bpy.ops.import_3dm.some_data(...)` remains non-interactive
+  for scripts.
 - **Rhino 8 and Rhino 9 files**: bundled `rhino3dm 9.2.0` reads `.3dm` archives
   from Rhino 8 and Rhino 9, with the API changes from `rhino3dm 9` handled.
 - **Blender 5 support**: ready-to-install packages for Blender 5.1+ (Python
@@ -60,10 +73,10 @@ wheels for Python 3.12+. Blender's extension metadata drops `abi3`
 compatibility for a package when specific `cp311` wheels are mixed into it.
 The same source is therefore packaged twice:
 
-- `import_3dm-0.1.0-blender5.1plus.zip` — Blender 5.1+ (Python 3.13,
+- `import_3dm-0.2.0-blender5.1plus.zip` — Blender 5.1+ (Python 3.13,
   `cp312-abi3` wheels). This is the package described by the manifest in
   `import_3dm/`.
-- `import_3dm-0.1.0-blender4.2-5.0.zip` — Blender 4.2–5.0 (Python 3.11,
+- `import_3dm-0.2.0-blender4.2-5.0.zip` — Blender 4.2–5.0 (Python 3.11,
   `cp311` wheels, stored in `packaging/wheels-py311/`).
 
 ### Known limitations
@@ -89,8 +102,8 @@ The same source is therefore packaged twice:
    [fork releases](https://github.com/coteo76/import_3dm/releases) (or build it
    yourself, see below).
    - Blender **5.1 or newer** (including 5.2 LTS):
-     `import_3dm-0.1.0-blender5.1plus.zip`
-   - Blender **4.2 to 5.0**: `import_3dm-0.1.0-blender4.2-5.0.zip`
+     `import_3dm-0.2.0-blender5.1plus.zip`
+   - Blender **4.2 to 5.0**: `import_3dm-0.2.0-blender4.2-5.0.zip`
 2. If the upstream *Import Rhinoceros 3D* add-on is installed, uninstall or
    disable it first: this fork intentionally uses the same extension id.
 3. In Blender open **Edit > Preferences > Add-ons** (or **Get Extensions**),
@@ -113,6 +126,24 @@ Open **File > Import > Rhinoceros 3D (.3dm)**. New options in this fork:
 Re-importing the same file updates its existing objects, collections and mesh
 data rather than duplicating them. Importing a file with a different name keeps
 everything separate, even if layer or object GUIDs coincide.
+
+### Snapshots workflow
+
+1. In Rhino 8/9, save the `.3dm`, then run
+   `_-RunPythonScript "<repo>\rhino\export_snapshots.py"`.
+   This writes `<model>.json` next to the `.3dm` without saving the document.
+2. In Blender choose **File > Import > Rhinoceros 3D (.3dm)**, pick the `.3dm`,
+   uncheck any layers you do not want, enable **Import Snapshots** (available
+   only when a valid JSON is found) and set **Frames per Snapshot** (10 by
+   default).
+3. Snapshot `i` is placed at frame `1 + i * x`; each snapshot has its own camera
+   object, and markers named after the snapshots bind the camera at each frame.
+   Visibility and transforms hold constant between snapshots.
+
+See [rhino/README.md](rhino/README.md) for the exporter details and known
+limitations (for example, non-rigid geometry changes cannot be represented by a
+transform, and snapshot names containing double quotes are rejected by the
+scripted Rhino restore command).
 
 ## Build, test and fixtures
 
@@ -137,22 +168,32 @@ py -3.14 scripts/test_extension.py --blender "C:\Program Files\Blender Foundatio
 `scripts/build_extension.py` looks for Blender via `--blender`, the `BLENDER`
 environment variable, `PATH`, or the standard installation folders. It writes:
 
-- `dist/import_3dm-0.1.0-blender5.1plus.zip`
-- `dist/import_3dm-0.1.0-blender4.2-5.0.zip`
+- `dist/import_3dm-0.2.0-blender5.1plus.zip`
+- `dist/import_3dm-0.2.0-blender4.2-5.0.zip`
 
 `scripts/test_extension.py` chooses the variant from the Blender executable's
 bundled Python version, installs the ZIP into a temporary
 `BLENDER_USER_RESOURCES` directory and runs `test/run_tests.py` there. Your
 normal Blender preferences and extensions are not modified.
 
-The test-suite currently contains 27 tests covering:
+The test-suite currently contains 41 tests covering:
 
 - reading Rhino 8 and Rhino 9 archives and the original unit fixtures;
 - layer filtering, duplicate layer names, same-GUID imports and re-imports;
 - block collection instances, linked duplicates, nested blocks and data sharing;
 - origin modes with collection instances, linked duplicates and nested blocks;
 - n-gon merging, angle limits, UV layers and re-import;
-- annotations and material fixture smoke tests.
+- annotations and material fixture smoke tests;
+- snapshot import from real Rhino 8 and Rhino 9 fixtures, one independent camera
+  per snapshot, timeline markers, custom frame steps, constant keyframes,
+  layer-subset imports, linked duplicates, origin modes, re-imports and
+  missing/invalid snapshot JSON handling;
+- the import dialog's layer inventory and snapshot availability helpers plus
+  its default invocation path.
+
+The snapshot exporter script was also run inside Rhino 8.33 and Rhino 9.2 on
+the committed fixtures to verify that it restores all states and leaves the
+snapshot list unchanged afterwards.
 
 ### Regenerating the `.3dm` fixtures
 
@@ -175,12 +216,17 @@ import_3dm/                  Blender extension source (main package = Blender 5.
   blender_manifest.toml      Manifest for the Blender 5.1+ package
   wheels/                    rhino3dm 9.2.0 cp312-abi3 wheels
   converters/                Importers for meshes, layers, blocks, annotations, ...
+  snapshots.py               Snapshot JSON loader, validator and timeline builder
 packaging/wheels-py311/      rhino3dm 9.2.0 cp311 wheels for Blender 4.2–5.0
+rhino/export_snapshots.py    Rhino 8/9 script: export Snapshots to <model>.json
+rhino/build_snapshot_fixture.py  Generates the committed snapshot fixtures
+rhino/README.md              Snapshot exporter and import workflow details
 scripts/build_extension.py   Builds either or both distribution packages
 scripts/test_extension.py    Isolated build + install + Blender test runner
 test/run_tests.py            Blender-side unittest entry point
 test/test_import_3dm.py      Test-suite
 test/fixtures/               Generated .3dm fixtures + generator
+test/fixtures/snapshots/     Real Rhino 8 / Rhino 9 snapshot fixtures (.3dm + .json)
 test/units/                  Original unit-conversion fixtures
 ```
 

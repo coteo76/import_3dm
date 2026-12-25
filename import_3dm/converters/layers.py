@@ -46,34 +46,41 @@ def _layer_matches(layer, patterns):
     return False
 
 
-def resolve_layer_filter(model, layer_filter=None):
-    """Resolve a layer filter string into (object_layer_ids, allowed_ids).
+def resolve_layer_filter(model, layer_filter=None, selected_layer_ids=None):
+    """Resolve a layer filter into (object_layer_ids, allowed_ids).
 
-    Patterns are comma/semicolon separated and matched case-insensitively
-    against the layer name and full path. ``*`` and ``?`` wildcards are
-    supported. Selecting a layer also selects its descendants; ancestors are
-    created as container collections so the layer hierarchy is preserved.
+    ``selected_layer_ids`` (an iterable of layer GUID strings) selects exactly
+    those layers and is used by the import dialog checklist.
+
+    Otherwise ``layer_filter`` is a comma/semicolon separated string of
+    patterns matched case-insensitively against the layer name and full path.
+    ``*`` and ``?`` wildcards are supported. Selecting a layer also selects its
+    descendants; ancestors are created as container collections so the layer
+    hierarchy is preserved.
 
     Returns ``(None, None)`` when no filter was given (import every layer).
     """
-    patterns = _filter_patterns(layer_filter)
-    if not patterns:
-        return None, None
-
     layers = list(model.Layers)
     by_id = {str(layer.Id): layer for layer in layers}
 
-    selected = {str(layer.Id) for layer in layers if _layer_matches(layer, patterns)}
+    if selected_layer_ids is not None:
+        wanted = {str(item) for item in selected_layer_ids}
+        selected = {str(layer.Id) for layer in layers if str(layer.Id) in wanted}
+    else:
+        patterns = _filter_patterns(layer_filter)
+        if not patterns:
+            return None, None
+        selected = {str(layer.Id) for layer in layers if _layer_matches(layer, patterns)}
 
-    # Selecting a parent layer includes all nested child layers.
-    changed = True
-    while changed:
-        changed = False
-        for layer in layers:
-            lid = str(layer.Id)
-            if lid not in selected and str(layer.ParentLayerId) in selected:
-                selected.add(lid)
-                changed = True
+        # Selecting a parent layer includes all nested child layers.
+        changed = True
+        while changed:
+            changed = False
+            for layer in layers:
+                lid = str(layer.Id)
+                if lid not in selected and str(layer.ParentLayerId) in selected:
+                    selected.add(lid)
+                    changed = True
 
     # Keep ancestors available as collections, even if only a child matched.
     allowed = set(selected)
@@ -102,7 +109,8 @@ def _find_or_create_layer_container(context, toplayer):
 
 def handle_layers(
         context, model, toplayer, layerids, materials, update,
-        import_hidden=False, layers_as_empties=False, layer_filter=None):
+        import_hidden=False, layers_as_empties=False, layer_filter=None,
+        selected_layer_ids=None):
     """
     In context read the Rhino layers from model
     then update the layerids dictionary passed in.
@@ -114,7 +122,7 @@ def handle_layers(
     import. The returned set contains the layer GUIDs whose objects should be
     imported, or None when no filter is active.
     """
-    object_layer_ids, allowed_ids = resolve_layer_filter(model, layer_filter)
+    object_layer_ids, allowed_ids = resolve_layer_filter(model, layer_filter, selected_layer_ids)
 
     # Setup main container to hold all layer collections for this import.
     layer_col = _find_or_create_layer_container(context, toplayer)

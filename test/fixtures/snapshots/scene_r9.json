@@ -1,0 +1,485 @@
+{
+  "generator": {
+    "name": "rhino/export_snapshots.py", 
+    "version": "1.0.0"
+  }, 
+  "source": {
+    "units": "Meters", 
+    "unit_to_meters": 1.0, 
+    "document_name": null, 
+    "exported_utc": "2026-12-25T12:57:27Z", 
+    "rhino_version": "9.2.26342.13001"
+  }, 
+  "objects": [
+    {
+      "id": "4aea8919-4d42-4ef8-9d55-93e794c8b26c", 
+      "name": "Tower", 
+      "transform_space": "baseline_to_snapshot", 
+      "layer_id": "294fb28f-8b47-4070-b7c4-dbd1b0af1761", 
+      "type": "Brep", 
+      "kind": "geometry"
+    }, 
+    {
+      "id": "30861551-485f-46d6-ae63-89bc5c801ac4", 
+      "definition_name": "PillarBlock", 
+      "name": "PillarInstance", 
+      "transform_space": "instance_absolute", 
+      "layer_id": "294fb28f-8b47-4070-b7c4-dbd1b0af1761", 
+      "definition_id": "82e5eed7-8255-4c9f-a788-57b8ab1af6d7", 
+      "type": "InstanceReference", 
+      "kind": "instance"
+    }, 
+    {
+      "id": "6a457b4a-3dea-420a-836a-e3c9ee97293e", 
+      "name": "DetailMarker", 
+      "transform_space": "baseline_to_snapshot", 
+      "layer_id": "f106d678-0215-4f77-ac3c-1de24f17c191", 
+      "type": "Brep", 
+      "kind": "geometry"
+    }, 
+    {
+      "id": "e7244268-fec3-4371-aa50-68f736a4ed3b", 
+      "name": "Cottage", 
+      "transform_space": "baseline_to_snapshot", 
+      "layer_id": "294fb28f-8b47-4070-b7c4-dbd1b0af1761", 
+      "type": "Brep", 
+      "kind": "geometry"
+    }, 
+    {
+      "id": "1049a5f2-67cd-4ad4-9fa7-a3710e983f0f", 
+      "name": "GroundSlab", 
+      "transform_space": "baseline_to_snapshot", 
+      "layer_id": "59720846-78b0-45d8-9d9f-3661a1ee3c83", 
+      "type": "Brep", 
+      "kind": "geometry"
+    }
+  ], 
+  "snapshots": [
+    {
+      "objects": {
+        "e7244268-fec3-4371-aa50-68f736a4ed3b": {
+          "visible": true
+        }, 
+        "1049a5f2-67cd-4ad4-9fa7-a3710e983f0f": {
+          "visible": true
+        }, 
+        "4aea8919-4d42-4ef8-9d55-93e794c8b26c": {
+          "visible": true
+        }, 
+        "6a457b4a-3dea-420a-836a-e3c9ee97293e": {
+          "visible": true
+        }, 
+        "30861551-485f-46d6-ae63-89bc5c801ac4": {
+          "transform": [
+            1.0, 
+            0.0, 
+            0.0, 
+            14.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            4.0, 
+            0.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            1.0
+          ], 
+          "fit": "exact", 
+          "visible": true
+        }
+      }, 
+      "warnings": [], 
+      "name": "01 - Inicial", 
+      "index": 0, 
+      "layers": {
+        "e4992c6c-e5f4-4445-b24a-c8578a5e39bb": true, 
+        "a8418b7d-0311-479b-845f-c1b0f4cde1f9": true, 
+        "a5f60514-5e97-4519-bf97-febc420d9f65": true, 
+        "294fb28f-8b47-4070-b7c4-dbd1b0af1761": true, 
+        "f106d678-0215-4f77-ac3c-1de24f17c191": true, 
+        "b3428459-634f-478b-84a4-cc05b1e893ba": true, 
+        "08f2fbd7-bdda-4975-8960-ccd40ac67926": true, 
+        "59720846-78b0-45d8-9d9f-3661a1ee3c83": true, 
+        "eb200e0f-ad01-4edb-b5b4-e9e7592f2b09": true, 
+        "8d8b1d85-8093-47b2-96b3-09953cb15156": true, 
+        "32958a59-6ec3-4f41-94a9-ae846a275484": true, 
+        "318b1d88-2d2f-4f3f-86b9-15481af908f8": true, 
+        "ba9d5e4a-62b0-44b4-bfe7-0bdb62015a1a": true, 
+        "d1fcbb24-ace2-425b-a514-57310dacf45f": true
+      }, 
+      "camera": {
+        "z_axis": [
+          0.42055500000000001, 
+          -0.81637199999999999, 
+          0.39581699999999997
+        ], 
+        "lens_mm": 50.0, 
+        "frustum": {
+          "top": 6.1011810000000004, 
+          "right": 10.420692000000001, 
+          "bottom": -6.1011810000000004, 
+          "left": -10.420692000000001, 
+          "near": 25.421586000000001, 
+          "far": 55.318826999999999
+        }, 
+        "direction": [
+          -17.0, 
+          33.0, 
+          -16.0
+        ], 
+        "viewport": [
+          2012, 
+          1178
+        ], 
+        "x_axis": [
+          0.88897499999999996, 
+          0.457957, 
+          0.0
+        ], 
+        "projection": "perspective", 
+        "view_name": "Perspective", 
+        "y_axis": [
+          -0.18126700000000001, 
+          0.35187099999999999, 
+          0.91832999999999998
+        ], 
+        "up": [
+          0.0, 
+          0.0, 
+          1.0
+        ], 
+        "location": [
+          25.0, 
+          -25.0, 
+          18.0
+        ]
+      }
+    }, 
+    {
+      "objects": {
+        "e7244268-fec3-4371-aa50-68f736a4ed3b": {
+          "visible": false
+        }, 
+        "1049a5f2-67cd-4ad4-9fa7-a3710e983f0f": {
+          "visible": false
+        }, 
+        "4aea8919-4d42-4ef8-9d55-93e794c8b26c": {
+          "transform": [
+            0.86602540400000005, 
+            -0.5, 
+            0.0, 
+            6.5980762110000004, 
+            0.5, 
+            0.86602540400000005, 
+            0.0, 
+            2.7679491920000001, 
+            0.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            1.0
+          ], 
+          "fit": "similarity", 
+          "visible": true, 
+          "error": 0.0
+        }, 
+        "6a457b4a-3dea-420a-836a-e3c9ee97293e": {
+          "visible": false
+        }, 
+        "30861551-485f-46d6-ae63-89bc5c801ac4": {
+          "transform": [
+            1.0, 
+            0.0, 
+            0.0, 
+            10.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            10.0, 
+            0.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            1.0
+          ], 
+          "fit": "exact", 
+          "visible": true
+        }
+      }, 
+      "warnings": [], 
+      "name": "02 - Movido y oculto", 
+      "index": 1, 
+      "layers": {
+        "e4992c6c-e5f4-4445-b24a-c8578a5e39bb": true, 
+        "a8418b7d-0311-479b-845f-c1b0f4cde1f9": true, 
+        "a5f60514-5e97-4519-bf97-febc420d9f65": true, 
+        "294fb28f-8b47-4070-b7c4-dbd1b0af1761": true, 
+        "f106d678-0215-4f77-ac3c-1de24f17c191": false, 
+        "b3428459-634f-478b-84a4-cc05b1e893ba": true, 
+        "08f2fbd7-bdda-4975-8960-ccd40ac67926": true, 
+        "59720846-78b0-45d8-9d9f-3661a1ee3c83": false, 
+        "eb200e0f-ad01-4edb-b5b4-e9e7592f2b09": true, 
+        "8d8b1d85-8093-47b2-96b3-09953cb15156": true, 
+        "32958a59-6ec3-4f41-94a9-ae846a275484": true, 
+        "318b1d88-2d2f-4f3f-86b9-15481af908f8": true, 
+        "ba9d5e4a-62b0-44b4-bfe7-0bdb62015a1a": true, 
+        "d1fcbb24-ace2-425b-a514-57310dacf45f": true
+      }, 
+      "camera": {
+        "z_axis": [
+          0.0, 
+          0.0, 
+          1.0
+        ], 
+        "lens_mm": 38.815679000000003, 
+        "frustum": {
+          "top": 9.1199999999999992, 
+          "right": 15.576774000000000, 
+          "bottom": -9.1199999999999992, 
+          "left": -15.576774000000000, 
+          "near": 29.499915999999999, 
+          "far": 40.5
+        }, 
+        "direction": [
+          0.0, 
+          0.0, 
+          -38.0
+        ], 
+        "viewport": [
+          2012, 
+          1178
+        ], 
+        "x_axis": [
+          0.88897499999999996, 
+          0.457957, 
+          0.0
+        ], 
+        "projection": "parallel", 
+        "view_name": "Perspective", 
+        "y_axis": [
+          -0.457957, 
+          0.88897499999999996, 
+          0.0
+        ], 
+        "up": [
+          -0.18126700000000001, 
+          0.35187099999999999, 
+          0.91832999999999998
+        ], 
+        "location": [
+          8.0, 
+          8.0, 
+          40.0
+        ]
+      }
+    }, 
+    {
+      "objects": {
+        "e7244268-fec3-4371-aa50-68f736a4ed3b": {
+          "visible": true
+        }, 
+        "1049a5f2-67cd-4ad4-9fa7-a3710e983f0f": {
+          "visible": true
+        }, 
+        "4aea8919-4d42-4ef8-9d55-93e794c8b26c": {
+          "transform": [
+            0.86602540400000005, 
+            -0.5, 
+            0.0, 
+            6.5980762110000004, 
+            0.5, 
+            0.86602540400000005, 
+            0.0, 
+            2.7679491920000001, 
+            0.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            1.0
+          ], 
+          "fit": "similarity", 
+          "visible": false, 
+          "error": 0.0
+        }, 
+        "6a457b4a-3dea-420a-836a-e3c9ee97293e": {
+          "visible": false
+        }, 
+        "30861551-485f-46d6-ae63-89bc5c801ac4": {
+          "transform": [
+            1.0, 
+            0.0, 
+            0.0, 
+            16.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            8.0, 
+            0.0, 
+            0.0, 
+            1.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            0.0, 
+            1.0
+          ], 
+          "fit": "exact", 
+          "visible": true
+        }
+      }, 
+      "warnings": [], 
+      "name": "03 - Vista final ñ", 
+      "index": 2, 
+      "layers": {
+        "e4992c6c-e5f4-4445-b24a-c8578a5e39bb": true, 
+        "a8418b7d-0311-479b-845f-c1b0f4cde1f9": true, 
+        "a5f60514-5e97-4519-bf97-febc420d9f65": true, 
+        "294fb28f-8b47-4070-b7c4-dbd1b0af1761": true, 
+        "f106d678-0215-4f77-ac3c-1de24f17c191": true, 
+        "b3428459-634f-478b-84a4-cc05b1e893ba": true, 
+        "08f2fbd7-bdda-4975-8960-ccd40ac67926": true, 
+        "59720846-78b0-45d8-9d9f-3661a1ee3c83": true, 
+        "eb200e0f-ad01-4edb-b5b4-e9e7592f2b09": true, 
+        "8d8b1d85-8093-47b2-96b3-09953cb15156": true, 
+        "32958a59-6ec3-4f41-94a9-ae846a275484": true, 
+        "318b1d88-2d2f-4f3f-86b9-15481af908f8": true, 
+        "ba9d5e4a-62b0-44b4-bfe7-0bdb62015a1a": true, 
+        "d1fcbb24-ace2-425b-a514-57310dacf45f": true
+      }, 
+      "camera": {
+        "z_axis": [
+          -0.68941399999999997, 
+          0.65944000000000003, 
+          0.29974499999999998
+        ], 
+        "lens_mm": 35.0, 
+        "frustum": {
+          "top": 8.0349350000000008, 
+          "right": 13.723504999999999, 
+          "bottom": -8.0349350000000008, 
+          "left": -13.723504999999999, 
+          "near": 23.435227000000001, 
+          "far": 52.972202000000003
+        }, 
+        "direction": [
+          23.0, 
+          -22.0, 
+          -10.0
+        ], 
+        "viewport": [
+          2012, 
+          1178
+        ], 
+        "x_axis": [
+          -0.69122300000000003, 
+          -0.72264200000000001, 
+          0.0
+        ], 
+        "projection": "perspective", 
+        "view_name": "Perspective", 
+        "y_axis": [
+          0.216609, 
+          -0.20719099999999999, 
+          0.95401899999999995
+        ], 
+        "up": [
+          0.0, 
+          0.0, 
+          1.0
+        ], 
+        "location": [
+          -18.197741000000001, 
+          33.058709000000000, 
+          13.390321999999999
+        ]
+      }
+    }
+  ], 
+  "schema": "import_3dm.snapshots", 
+  "version": 1, 
+  "layers": [
+    {
+      "id": "a8418b7d-0311-479b-845f-c1b0f4cde1f9", 
+      "name": "Default", 
+      "path": "Default"
+    }, 
+    {
+      "id": "32958a59-6ec3-4f41-94a9-ae846a275484", 
+      "name": "LAYOUT", 
+      "path": "LAYOUT"
+    }, 
+    {
+      "id": "eb200e0f-ad01-4edb-b5b4-e9e7592f2b09", 
+      "name": "VISTAS", 
+      "path": "LAYOUT::VISTAS"
+    }, 
+    {
+      "id": "e4992c6c-e5f4-4445-b24a-c8578a5e39bb", 
+      "name": "AUX", 
+      "path": "LAYOUT::AUX"
+    }, 
+    {
+      "id": "a5f60514-5e97-4519-bf97-febc420d9f65", 
+      "name": "EJES", 
+      "path": "LAYOUT::EJES"
+    }, 
+    {
+      "id": "b3428459-634f-478b-84a4-cc05b1e893ba", 
+      "name": "COTAS", 
+      "path": "LAYOUT::COTAS"
+    }, 
+    {
+      "id": "8d8b1d85-8093-47b2-96b3-09953cb15156", 
+      "name": "NOTAS", 
+      "path": "LAYOUT::NOTAS"
+    }, 
+    {
+      "id": "d1fcbb24-ace2-425b-a514-57310dacf45f", 
+      "name": "OS Refx", 
+      "path": "LAYOUT::OS Refx"
+    }, 
+    {
+      "id": "08f2fbd7-bdda-4975-8960-ccd40ac67926", 
+      "name": "OS Formato", 
+      "path": "LAYOUT::OS Formato"
+    }, 
+    {
+      "id": "318b1d88-2d2f-4f3f-86b9-15481af908f8", 
+      "name": "OS No-IMP", 
+      "path": "LAYOUT::OS No-IMP"
+    }, 
+    {
+      "id": "59720846-78b0-45d8-9d9f-3661a1ee3c83", 
+      "name": "Ground", 
+      "path": "Ground"
+    }, 
+    {
+      "id": "294fb28f-8b47-4070-b7c4-dbd1b0af1761", 
+      "name": "Buildings", 
+      "path": "Buildings"
+    }, 
+    {
+      "id": "f106d678-0215-4f77-ac3c-1de24f17c191", 
+      "name": "Details", 
+      "path": "Details"
+    }, 
+    {
+      "id": "ba9d5e4a-62b0-44b4-bfe7-0bdb62015a1a", 
+      "name": "UnusedLayer", 
+      "path": "UnusedLayer"
+    }
+  ]
+}

@@ -37,6 +37,7 @@ from .groups import handle_groups
 from .instances import (
     import_instance_reference,
     import_instance_references_linked,
+    remove_linked_copies,
     handle_instance_definitions,
     populate_instance_definitions,
 )
@@ -135,8 +136,19 @@ def convert_object(
     else:
         if ob.Geometry.ObjectType != r3d.ObjectType.InstanceReference:
             return None
-        blender_object = context.blend_data.objects.new(name+"_Instance", None)
-        utils.tag_data(blender_object, tags)
+        # Reuse the existing collection-instance empty on re-import instead of
+        # creating a duplicate *_Instance.001 object every time.
+        object_dict = utils.get_dict_for_base(context.blend_data.objects)
+        key = utils._tag_key(tags)
+        existing = object_dict.get(key) if key else None
+        if existing is not None:
+            blender_object = existing
+            blender_object['rhname'] = ob.Attributes.Name
+        else:
+            blender_object = context.blend_data.objects.new(name + "_Instance", None)
+            utils.tag_data(blender_object, tags)
+            if key:
+                object_dict[key] = blender_object
 
     blender_object.color = [x/255. for x in view_color]
 

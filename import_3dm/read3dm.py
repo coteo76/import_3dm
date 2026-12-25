@@ -22,12 +22,13 @@
 
 import os
 import os.path
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, Set
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 
 def modules_path():
@@ -68,13 +69,13 @@ def create_or_get_top_layer(context, filepath):
 
 
 def _set_origin(context, root_objects, origin_mode):
-    """Translate imported root objects so their geometry sits at the origin."""
+    """Translate imported root objects to the origin and return the offset."""
     if origin_mode not in {"CENTER", "GROUND"} or not root_objects:
-        return
+        return Vector((0.0, 0.0, 0.0))
     context.view_layer.update()
     offset = conv_utils.compute_origin_offset(context, root_objects, origin_mode)
     if offset.length == 0.0:
-        return
+        return Vector((0.0, 0.0, 0.0))
     delta = Matrix.Translation(offset)
     for obj in root_objects:
         try:
@@ -82,6 +83,7 @@ def _set_origin(context, root_objects, origin_mode):
         except ReferenceError:
             pass
     context.view_layer.update()
+    return offset.copy()
 
 
 def read_3dm(
@@ -110,7 +112,17 @@ def read_3dm(
     import_instances = options.get("import_instances", False)
     import_instances_linked = options.get("import_instances_as_linked_duplicates", False)
     update_materials = options.get("update_materials", False)
-    layer_filter = options.get("import_layer_names", "") if options.get("import_layers_filter", False) else None
+    layer_filter_enabled = options.get("import_layers_filter", False)
+    selected_layer_ids = None
+    if layer_filter_enabled:
+        # The interactive dialog passes explicit selected layer GUIDs; the
+        # legacy text filter passes wildcard patterns instead.
+        raw_ids = options.get("import_selected_layers", "") or ""
+        if raw_ids.strip():
+            selected_layer_ids = [part.strip() for part in re.split(r"[\r\n,;]+", raw_ids) if part.strip()]
+    layer_filter = None
+    if layer_filter_enabled and selected_layer_ids is None:
+        layer_filter = options.get("import_layer_names", "")
     origin_mode = options.get("import_origin_mode", "KEEP")
 
     model = None
@@ -155,10 +167,15 @@ def read_3dm(
     # Handle layers; object_layer_ids is None when no layer filter is active.
     object_layer_ids = converters.handle_layers(
         context, model, toplayer, layerids, materials, update_materials,
-        import_hidden_layers, import_layers_as_empties, layer_filter=layer_filter)
+        import_hidden_layers, import_layers_as_empties, layer_filter=layer_filter,
+        selected_layer_ids=selected_layer_ids)
     materials[converters.DEFAULT_RHINO_MATERIAL] = None
 
     instances_linked = import_instances and import_instances_linked
+    if instances_linked:
+        # Replace linked copies from a previous import of this file before
+        # templates are created, so object names stay clean.
+        converters.remove_linked_copies(context, scope)
 
     # Build the skeletal hierarchy of instance definitions as collections
     # (will be populated by the object importer). Linked duplicates mode
@@ -298,7 +315,7 @@ def read_3dm(
         context.scene.collection.children.link(toplayer)
 
     # Optionally move the imported geometry to the world origin.
-    _set_origin(context, root_objects, origin_mode)
+    origin_delta = _set_origin(context, root_objects, origin_mode)
 
     if len(toplayer.all_objects) > 0:
         if bpy.app.version[0] < 4:
@@ -310,6 +327,23 @@ def read_3dm(
             with context.temp_override(selected_editable_objects=toplayer.all_objects):
                 bpy.ops.object.shade_smooth()
             bpy.context.view_layer.objects.active = active_object
+
+    if options.get("import_snapshots", False):
+        from . import snapshots as snapshot_import
+        try:
+            report = snapshot_import.apply_snapshots(
+                context,
+                filepath=filepath,
+                toplayer=toplayer,
+                scale=scale,
+                origin_delta=origin_delta,
+                frame_step=options.get("snapshot_frame_step", 10),
+                scope=scope,
+            )
+            options["snapshot_report"] = report
+        except snapshot_import.SnapshotError as exc:
+            options["snapshot_error"] = str(exc)
+            print("Snapshots were not imported: {}".format(exc))
 
     converters.cleanup()
 

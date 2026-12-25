@@ -12,6 +12,13 @@
 - Added a `curves.3dm` fixture with arc, line, polyline, rational NURBS circle
   and polycurve objects plus regression tests (43 tests total).
 
+### Changed
+
+- Import dialog reorganized into a compact horizontal layout: layers checklist
+  on the left, snapshots and all remaining options on the right, with no
+  collapsible sections and no Rhino tessellation-quality controls (meshing
+  stays in Rhino).
+
 ## 0.2.0 (2026-12-25)
 
 ### Added

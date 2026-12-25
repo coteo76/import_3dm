@@ -432,41 +432,48 @@ class Import3dm(Operator, ImportHelper):
         if self.use_import_dialog:
             layout.label(text="Import {}".format(os.path.basename(self.filepath)), icon='FILE')
 
-            box = layout.box()
-            box.label(text="Layers with objects", icon='OUTLINER_COLLECTION')
+            # Horizontal dialog: layers on the left, all other options on the right.
+            main = layout.split(factor=0.36)
+            left = main.column(align=True)
+            right = main.column(align=True)
+
+            layers_box = left.box()
+            layers_box.label(text="Layers with objects", icon='OUTLINER_COLLECTION')
             if self.layers_error:
-                box.label(text=self.layers_error, icon='ERROR')
+                layers_box.label(text=self.layers_error, icon='ERROR')
             elif not self.layer_items:
-                box.label(text="No layers with objects found in this file.", icon='INFO')
+                layers_box.label(text="No layers with objects found in this file.", icon='INFO')
             else:
-                header = box.row()
+                header = layers_box.row()
                 header.label(text="Import")
                 header.label(text="Layer")
                 header.label(text="Objects")
-                rows = min(max(len(self.layer_items), 3), 8)
-                box.template_list(
+                rows = min(max(len(self.layer_items), 8), 14)
+                layers_box.template_list(
                     "IMPORT3DM_UL_layers", "", self, "layer_items",
                     self, "layer_index", rows=rows)
                 selected = sum(1 for item in self.layer_items if item.selected)
-                box.label(text="{} of {} layers selected".format(selected, len(self.layer_items)))
+                layers_box.label(text="{} of {} selected".format(selected, len(self.layer_items)))
+            layers_box.prop(self, "import_layers_as_empties")
 
-            box = layout.box()
-            box.label(text="Snapshots", icon='CAMERA_DATA')
-            row = box.row()
-            row.enabled = self.snapshot_valid
-            row.prop(self, "import_snapshots", text="Import Snapshots")
-            row = box.row()
-            row.enabled = bool(self.snapshot_valid and self.import_snapshots)
-            row.prop(self, "snapshot_frame_step", text="Frames per Snapshot")
+            # Snapshots occupy a single compact row with the frame interval next to the checkbox.
+            snapshot_box = right.box()
+            snapshot_box.label(text="Snapshots", icon='CAMERA_DATA')
+            row = snapshot_box.row(align=True)
+            sub = row.row(align=True)
+            sub.enabled = self.snapshot_valid
+            sub.prop(self, "import_snapshots", text="Import Snapshots")
+            sub = row.row(align=True)
+            sub.enabled = bool(self.snapshot_valid and self.import_snapshots)
+            sub.prop(self, "snapshot_frame_step", text="Frames")
             if self.snapshot_valid:
-                box.label(text=self.snapshot_message, icon='INFO')
+                snapshot_box.label(text=self.snapshot_message, icon='INFO')
             elif self.snapshot_exists:
-                box.label(text=self.snapshot_message, icon='ERROR')
+                snapshot_box.label(text=self.snapshot_message, icon='ERROR')
             else:
-                box.label(text=self.snapshot_message, icon='INFO')
+                snapshot_box.label(text=self.snapshot_message, icon='INFO')
 
-            layout.separator()
-            _draw_compact_options(layout, self)
+            _draw_compact_options(right, self)
             return
 
         layout.label(text="Import .3dm v{}.{}.{}".format(bl_info_version[0], bl_info_version[1], bl_info_version[2]))
@@ -475,7 +482,7 @@ class Import3dm(Operator, ImportHelper):
     def invoke(self, context, event):
         if self.use_import_dialog:
             self._populate_dialog()
-            return context.window_manager.invoke_props_dialog(self, width=560)
+            return context.window_manager.invoke_props_dialog(self, width=960)
         self.files = []
         return ImportHelper.invoke_popup(self, context)
 
@@ -620,7 +627,6 @@ def _draw_compact_options(layout, op):
     box = right.box()
     box.label(text="Placement")
     box.prop(op, "import_origin_mode", text="")
-    box.prop(op, "import_layers_as_empties")
 
     box = right.box()
     box.label(text="Views")

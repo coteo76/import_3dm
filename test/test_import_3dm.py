@@ -1036,6 +1036,24 @@ class TestSnapshots(Import3dmTestCase):
         self.assertEqual(len(bpy.context.scene.timeline_markers), 0)
         self.assertEqual(len(bpy.data.actions), 0)
 
+        # Bulk layer selection callbacks used by the All / None buttons.
+        import sys
+        addon_module = next(
+            module for name, module in sys.modules.items()
+            if name == "import_3dm" or name.endswith(".import_3dm")
+        )
+
+        class FakeItem:
+            def __init__(self, selected):
+                self.selected = selected
+
+        fake = type("FakeOperator", (), {})()
+        fake.layer_items = [FakeItem(True), FakeItem(False), FakeItem(False)]
+        addon_module._layers_select_all_update(fake, None)
+        self.assertTrue(all(item.selected for item in fake.layer_items))
+        addon_module._layers_select_none_update(fake, None)
+        self.assertFalse(any(item.selected for item in fake.layer_items))
+
     def test_dialog_inspection_helpers(self):
         snapshots = _snapshot_module()
         for filename in ("scene_r8.3dm", "scene_r9.3dm"):

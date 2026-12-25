@@ -17,7 +17,9 @@
 - Import dialog reorganized into a compact horizontal layout: layers checklist
   on the left, snapshots and all remaining options on the right, with no
   collapsible sections and no Rhino tessellation-quality controls (meshing
-  stays in Rhino).
+  stays in Rhino). The layer column is narrower, fills the dialog height with
+  a fixed 18-row scrollable list, and has **All** / **None** bulk-selection
+  buttons.
 
 ## 0.2.0 (2026-12-25)
 

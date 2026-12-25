@@ -102,6 +102,16 @@ class IMPORT3DM_UL_layers(UIList):
         row.label(text=str(item.object_count))
 
 
+def _layers_select_all_update(self, context):
+    for item in self.layer_items:
+        item.selected = True
+
+
+def _layers_select_none_update(self, context):
+    for item in self.layer_items:
+        item.selected = False
+
+
 class Import3dm(Operator, ImportHelper):
     """Import Rhinoceros 3D files (.3dm). Currently does render meshes only, more geometry and data to follow soon."""
     bl_idname = "import_3dm.some_data"  # important since its how bpy.ops.import_3dm.some_data is constructed
@@ -354,12 +364,23 @@ class Import3dm(Operator, ImportHelper):
     snapshot_exists: BoolProperty(default=False, options={'HIDDEN'}) # type: ignore
     snapshot_count: IntProperty(default=0, options={'HIDDEN'}) # type: ignore
     snapshot_message: StringProperty(default="", options={'HIDDEN'}) # type: ignore
+    layers_select_all: BoolProperty(
+        name="All", description="Select all layers", default=False, options={'SKIP_SAVE'},
+        update=_layers_select_all_update,
+    ) # type: ignore
+    layers_select_none: BoolProperty(
+        name="None", description="Deselect all layers", default=False, options={'SKIP_SAVE'},
+        update=_layers_select_none_update,
+    ) # type: ignore
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
         return context.mode == "OBJECT"
 
     def _populate_dialog(self):
+        # Reset the bulk-selection toggle buttons before loading the new layers.
+        self.layers_select_all = False
+        self.layers_select_none = False
         info = snapshot_import.inspect_import_dialog(self.filepath)
         self.layer_items.clear()
         for layer in info["layers"]:
@@ -433,7 +454,7 @@ class Import3dm(Operator, ImportHelper):
             layout.label(text="Import {}".format(os.path.basename(self.filepath)), icon='FILE')
 
             # Horizontal dialog: layers on the left, all other options on the right.
-            main = layout.split(factor=0.36)
+            main = layout.split(factor=0.30)
             left = main.column(align=True)
             right = main.column(align=True)
 
@@ -448,12 +469,16 @@ class Import3dm(Operator, ImportHelper):
                 header.label(text="Import")
                 header.label(text="Layer")
                 header.label(text="Objects")
-                rows = min(max(len(self.layer_items), 8), 14)
+                # Fixed row count matching the right-hand column height; the list
+                # scrolls when the file has more layers.
                 layers_box.template_list(
                     "IMPORT3DM_UL_layers", "", self, "layer_items",
-                    self, "layer_index", rows=rows)
+                    self, "layer_index", rows=18)
                 selected = sum(1 for item in self.layer_items if item.selected)
-                layers_box.label(text="{} of {} selected".format(selected, len(self.layer_items)))
+                row = layers_box.row(align=True)
+                row.label(text="{} / {} selected".format(selected, len(self.layer_items)))
+                row.prop(self, "layers_select_all", toggle=True, text="All")
+                row.prop(self, "layers_select_none", toggle=True, text="None")
             layers_box.prop(self, "import_layers_as_empties")
 
             # Snapshots occupy a single compact row with the frame interval next to the checkbox.
@@ -482,7 +507,7 @@ class Import3dm(Operator, ImportHelper):
     def invoke(self, context, event):
         if self.use_import_dialog:
             self._populate_dialog()
-            return context.window_manager.invoke_props_dialog(self, width=960)
+            return context.window_manager.invoke_props_dialog(self, width=840)
         self.files = []
         return ImportHelper.invoke_popup(self, context)
 

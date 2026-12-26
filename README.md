@@ -20,7 +20,13 @@ id (`import_3dm`): uninstall the upstream add-on before installing this one.
   WCS/OCS projections keep the previous mesh UV fallback.
 - **Emissive materials**: Rhino `rdk-emission-material` render materials now
   drive the Principled BSDF **Emission Color** and **Emission Strength** inputs
-  (base color black) instead of falling back to the magenta placeholder.
+  (base color black), and `rcm-basic-material` emission parameters are applied
+  to the same inputs. Material node trees are rebuilt on import so stale
+  placeholder nodes are replaced instead of left active.
+- **Metallic workflow fixed**: only `rdk-metal-material` is imported as metal.
+  The reflectivity of `rcm-basic-material` (and `pbr-metallic` in PBR
+  materials) is mapped to Principled specular reflection instead of making
+  non-metal materials metallic.
 - **Rhino Snapshots + Named Views → Blender timeline**: a Rhino 8/9 script
   exports every snapshot as an animation step (layer/object visibility and
   transforms, no camera data) and every named view as camera data to a JSON v2
@@ -177,7 +183,7 @@ installs the ZIP into a temporary `BLENDER_USER_RESOURCES` directory and runs
 `test/run_tests.py` there. Your normal Blender preferences and extensions are
 not modified.
 
-The test-suite currently contains 49 tests covering:
+The test-suite currently contains 51 tests covering:
 
 - reading Rhino 8 and Rhino 9 archives and the original unit fixtures;
 - layer filtering, duplicate layer names, same-GUID imports and re-imports;
@@ -191,8 +197,9 @@ The test-suite currently contains 49 tests covering:
   signature;
 - annotations and material fixtures, including a real PBR render material
   exported from Rhino (typed `GetParameter` values: `Color4f`, floats, bytes and
-  bools), a synthetic PBR handler test, an emission-material test using
-  Principled BSDF emission inputs, and a cached mapping-channel UV test;
+  bools), a synthetic PBR handler test, emission-material tests using
+  Principled BSDF emission inputs (including rebuilding stale node trees),
+  a non-metal reflectivity/specular test, and a cached mapping-channel UV test;
 - snapshot and named-view import from Rhino 8 and Rhino 9 JSON v2 fixtures:
   one static camera per named view keeping Rhino names, snapshot markers without
   camera bindings, smooth transform interpolation with stepped visibility,

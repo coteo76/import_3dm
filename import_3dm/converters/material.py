@@ -382,8 +382,10 @@ def paint_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.t
     col = get_color_field(rhino_material, "color")[0:3]
     roughness = 1.0 - get_float_field(rhino_material, "reflectivity")
     paint.base_color = col
+    paint.metallic = 0.0
     paint.specular = 0.5
     paint.roughness = roughness
+    _apply_optional_emission(rhino_material, paint)
 
 def plaster_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.types.Material):
     plaster = PlasterWrapper(blender_material)
@@ -411,24 +413,27 @@ def glass_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.t
     glass = PrincipledBSDFWrapper(blender_material, is_readonly=False)
     col = get_color_field(rhino_material, "color")[0:3]
     roughness = 1.0 - get_float_field(rhino_material, "clarity-amount")
-    ior = get_float_field(rhino_material, "ior")
+    ior = get_float_field(rhino_material, "ior", 1.5)
+    if ior <= 0.0:
+        ior = 1.5
     glass.base_color = col
     glass.transmission = 1.0
     glass.roughness = roughness
     glass.metallic = 0.0
-    glass.ior= ior
+    glass.ior = ior
+    _apply_optional_emission(rhino_material, glass)
 
 def plastic_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.types.Material):
     plastic = PrincipledBSDFWrapper(blender_material, is_readonly=False)
     col = get_color_field(rhino_material, "color")[0:3]
     roughness = 1.0 - get_float_field(rhino_material, "polish-amount")
-    #roughness = 1.0 - get_float_field(rhino_material, "reflectivity")
     transparency = get_float_field(rhino_material, "transparency")
     plastic.base_color = col
     plastic.transmission = transparency
     plastic.roughness = roughness
     plastic.metallic = 0.0
-    plastic.ior= 1.5
+    plastic.ior = 1.5
+    _apply_optional_emission(rhino_material, plastic)
 
 
 def _get_blender_pbr_texture(pbr : PrincipledBSDFWrapper, field_name : str):
@@ -506,17 +511,23 @@ def pbr_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.typ
     pbr = PrincipledBSDFWrapper(blender_material, is_readonly=False)
 
     refl = get_float_field(rhino_material, "pbr-metallic")
-    transp = 1.0 - get_float_field(rhino_material, "pbr-opacity")
-    ior = get_float_field(rhino_material, "pbr-opacity-ior")
+    transp = 1.0 - get_float_field(rhino_material, "pbr-opacity", 1.0)
+    ior = get_float_field(rhino_material, "pbr-opacity-ior", 1.5)
+    if ior <= 0.0:
+        ior = 1.5
     roughness = get_float_field(rhino_material, "pbr-roughness")
-    spec = get_float_field(rhino_material, "pbr-specular")
-    alpha = get_float_field(rhino_material, "pbr-alpha")
+    spec = get_float_field(rhino_material, "pbr-specular", 0.5)
+    if spec <= 0.0 and refl > 0.0:
+        # Rhino PBR "metallic" is treated as specular reflectance here:
+        # only rdk-metal-material is imported as Blender metal.
+        spec = min(1.0, refl)
+    alpha = get_float_field(rhino_material, "pbr-alpha", 1.0)
     basecol = get_color_field(rhino_material, "pbr-base-color")
     emission_color = get_color_field(rhino_material, "pbr-emission")
-    emission_amount = get_float_field(rhino_material, "emission-multiplier")
+    emission_amount = get_float_field(rhino_material, "emission-multiplier", 1.0)
 
     pbr.base_color = basecol[0:3]
-    pbr.metallic = refl
+    pbr.metallic = 0.0
     pbr.transmission = transp
     pbr.ior = ior
     pbr.roughness = roughness
@@ -526,7 +537,6 @@ def pbr_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.typ
     pbr.alpha = alpha
 
     handle_pbr_texture(rhino_material, pbr, "pbr-base-color")
-    handle_pbr_texture(rhino_material, pbr, "pbr-metallic")
     handle_pbr_texture(rhino_material, pbr, "pbr-roughness")
     handle_pbr_texture(rhino_material, pbr, "pbr-specular")
     handle_pbr_texture(rhino_material, pbr, "pbr-opacity")
@@ -535,35 +545,36 @@ def pbr_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.typ
     handle_pbr_texture(rhino_material, pbr, "emission-multiplier")
 
 def rcm_basic_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.types.Material):
-    # first version with just simple pbr node. Can do something more elaborate later
     pbr = PrincipledBSDFWrapper(blender_material, is_readonly=False)
 
     base_color = get_color_field(rhino_material, "diffuse")
-    trans_color = get_color_field(rhino_material, "transparency-color")
-    trans_color = get_color_field(rhino_material, "reflectivity-color")
+    trans_color = _first_color_field(
+        rhino_material, ("transparency-color",), (0.0, 0.0, 0.0, 1.0))
+    refl_color = _first_color_field(
+        rhino_material, ("reflectivity-color",), (1.0, 1.0, 1.0, 1.0))
 
     fresnel_enabled = get_bool_field(rhino_material, "fresnel-enabled")
 
     transparency = get_float_field(rhino_material, "transparency")
     reflectivity = get_float_field(rhino_material, "reflectivity")
-    ior = get_float_field(rhino_material, "ior")
+    ior = get_float_field(rhino_material, "ior", 1.5)
+    if ior <= 0.0:
+        ior = 1.5
     roughness = 1.0 - get_float_field(rhino_material, "polish-amount")
-
-    pbr.specular = 0.5
 
     if transparency > 0.0:
         base_color = trans_color
-    else:
-        pbr.base_color = base_color[0:3]
-
+    pbr.base_color = base_color[0:3]
     pbr.roughness = roughness
-
-    if reflectivity > 0.0 and fresnel_enabled:
-        pbr.metallic = reflectivity
-
+    pbr.metallic = 0.0
+    # Rhino basic-material reflectivity is a specular/Fresnel reflection,
+    # never a metallic workflow flag. Only rdk-metal-material is metal.
+    pbr.specular = max(0.0, min(1.0, reflectivity))
+    if fresnel_enabled:
+        pbr.specular_tint = refl_color[0:3]
     pbr.transmission = transparency
     pbr.ior = ior
-
+    _apply_optional_emission(rhino_material, pbr)
     handle_basic_texture(rhino_material, pbr, "bitmap-texture")
 
 
@@ -580,6 +591,20 @@ def _first_float_field(rhino_material, field_names, default):
         if rhino_material.GetParameter(field_name) is not None:
             return get_float_field(rhino_material, field_name, default)
     return default
+
+
+def _apply_optional_emission(rhino_material, pbr):
+    """Apply Principled emission inputs when the material exposes emission."""
+    color = _first_color_field(
+        rhino_material, ("emission", "emission-color"), (0.0, 0.0, 0.0, 1.0))
+    if max(color[0], color[1], color[2]) > 1e-6:
+        strength = _first_float_field(
+            rhino_material, ("emission-multiplier", "intensity", "emission-strength"), 1.0)
+        pbr.emission_color = color[0:3]
+        pbr.emission_strength = max(0.0, strength)
+    else:
+        pbr.emission_color = (0.0, 0.0, 0.0)
+        pbr.emission_strength = 0.0
 
 
 def emission_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.types.Material):
@@ -618,6 +643,11 @@ material_handlers = {
 
 def harvest_from_rendercontent(model : r3d.File3dm, mat : r3d.RenderMaterial, blender_material : bpy.types.Material):
     typeName = mat.TypeName
+    # Rebuild from a clean tree so re-importing a material of another type (or
+    # an old magenta placeholder) never leaves a stale active Material Output.
+    node_tree = getattr(blender_material, "node_tree", None)
+    if node_tree is not None:
+        node_tree.nodes.clear()
 
     material_handler = material_handlers.get(typeName, not_yet_implemented)
     material_handler(mat, blender_material)

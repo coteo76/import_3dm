@@ -4,6 +4,18 @@
 
 ### Fixed
 
+- Material metallic workflow: only `rdk-metal-material` sets Metallic = 1.
+  `rcm-basic-material` no longer maps its reflectivity to Principled Metallic;
+  reflectivity now drives Specular IOR Level (and Specular Tint when Fresnel is
+  enabled), PBR `pbr-metallic` is treated as specular instead of metallic, and
+  other non-metal handlers explicitly set Metallic = 0. Also fixed
+  `transparency-color` being overwritten by `reflectivity-color` and default
+  IOR values for basic/glass/PBR materials.
+- Emissive materials: material node trees are cleared before running a handler
+  so re-importing replaces stale placeholder `Diffuse BSDF`/output nodes with a
+  single connected `Principled BSDF`; `rdk-emission-material` and non-black
+  `rcm-basic-material` emission parameters use Principled **Emission Color** and
+  **Emission Strength** (51 tests total).
 - Rhino 9 UV mapping: textured objects now use the material texture's
   mapping-channel coordinates computed with `rhino3dm` cached texture
   coordinates (`SetCachedTextureCoordinatesFromMaterial` /

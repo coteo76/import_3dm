@@ -298,8 +298,125 @@ class TestRhinoVersions(Import3dmTestCase):
         )
         for actual, target in zip(principled.inputs["Base Color"].default_value[:3], expected_base[:3]):
             self.assertAlmostEqual(actual, target, places=4)
-        self.assertAlmostEqual(principled.inputs["Metallic"].default_value, 0.25, places=4)
+        # Only rdk-metal-material is metallic; PBR metallic must not create a metal.
+        self.assertAlmostEqual(principled.inputs["Metallic"].default_value, 0.0, places=4)
+        self.assertAlmostEqual(
+            principled.inputs["Specular IOR Level"].default_value, 0.5, places=4)
         self.assertAlmostEqual(principled.inputs["Roughness"].default_value, 0.4, places=4)
+
+    def test_basic_material_reflectivity_is_specular_not_metallic(self):
+        material_module = self._material_module()
+
+        class FakeBasicMaterial:
+            def __init__(self, params):
+                self.params = params
+
+            def GetParameter(self, name):
+                return self.params.get(name)
+
+            def FindChild(self, name):
+                return None
+
+        params = {
+            "diffuse": (0.94, 0.94, 0.94, 1.0),
+            "transparency-color": (0.0, 0.0, 0.0, 1.0),
+            "reflectivity-color": (1.0, 1.0, 1.0, 1.0),
+            "reflectivity": 1.0,
+            "polish-amount": 0.85,
+            "fresnel-enabled": True,
+            "transparency": 0.0,
+            "emission": (0.0, 0.0, 0.0, 1.0),
+        }
+        blmat = bpy.data.materials.new("Fake ABS basic")
+        material_module.rcm_basic_material(FakeBasicMaterial(params), blmat)
+        principled = next(
+            node for node in blmat.node_tree.nodes
+            if node.bl_idname == 'ShaderNodeBsdfPrincipled')
+        self.assertAlmostEqual(principled.inputs["Metallic"].default_value, 0.0, places=4)
+        self.assertAlmostEqual(
+            principled.inputs["Specular IOR Level"].default_value, 1.0, places=4)
+        self.assertAlmostEqual(principled.inputs["Roughness"].default_value, 0.15, places=4)
+        self.assertAlmostEqual(principled.inputs["IOR"].default_value, 1.5, places=4)
+        self.assertAlmostEqual(
+            principled.inputs["Emission Strength"].default_value, 0.0, places=4)
+
+        # Emission exposed by rcm-basic-material uses Principled emission inputs.
+        emissive_params = dict(params, emission=(0.2, 0.4, 0.6, 1.0))
+        blmat_e = bpy.data.materials.new("Fake emissive basic")
+        material_module.rcm_basic_material(FakeBasicMaterial(emissive_params), blmat_e)
+        principled_e = next(
+            node for node in blmat_e.node_tree.nodes
+            if node.bl_idname == 'ShaderNodeBsdfPrincipled')
+        expected_emission = self._srgb_eotf((0.2, 0.4, 0.6))
+        for actual, target in zip(
+                principled_e.inputs["Emission Color"].default_value[:3],
+                expected_emission[:3]):
+            self.assertAlmostEqual(actual, target, places=4)
+        self.assertAlmostEqual(
+            principled_e.inputs["Emission Strength"].default_value, 1.0, places=4)
+
+        # Transparency uses transparency-color, not reflectivity-color.
+        trans_params = dict(
+            params,
+            transparency=0.5,
+            **{"transparency-color": (0.1, 0.2, 0.3, 1.0),
+               "reflectivity-color": (1.0, 1.0, 1.0, 1.0)})
+        blmat_t = bpy.data.materials.new("Fake transparent basic")
+        material_module.rcm_basic_material(FakeBasicMaterial(trans_params), blmat_t)
+        principled_t = next(
+            node for node in blmat_t.node_tree.nodes
+            if node.bl_idname == 'ShaderNodeBsdfPrincipled')
+        expected_trans = self._srgb_eotf((0.1, 0.2, 0.3))
+        for actual, target in zip(
+                principled_t.inputs["Base Color"].default_value[:3],
+                expected_trans[:3]):
+            self.assertAlmostEqual(actual, target, places=4)
+
+    def test_emission_material_rebuilds_stale_node_tree(self):
+        material_module = self._material_module()
+
+        class FakeEmissionMaterial:
+            TypeName = 'rdk-emission-material'
+            Name = "Emisivo"
+
+            def GetParameter(self, name):
+                return {
+                    "color": (0.5, 0.25, 0.75, 1.0),
+                    "intensity": 2.0,
+                }.get(name)
+
+            def FindChild(self, name):
+                return None
+
+        blmat = bpy.data.materials.new("Old Magenta Placeholder")
+        old_plaster = material_module.PlasterWrapper(blmat)
+        old_plaster.base_color = (1.0, 0.0, 1.0, 1.0)
+        self.assertTrue(any(
+            node.bl_idname == 'ShaderNodeBsdfDiffuse'
+            for node in blmat.node_tree.nodes))
+
+        material_module.harvest_from_rendercontent(
+            None, FakeEmissionMaterial(), blmat)
+
+        nodes = list(blmat.node_tree.nodes)
+        outputs = [
+            node for node in nodes
+            if node.bl_idname == 'ShaderNodeOutputMaterial']
+        self.assertEqual(len(outputs), 1)
+        self.assertFalse(any(
+            node.bl_idname == 'ShaderNodeBsdfDiffuse' for node in nodes))
+        principled = next(
+            node for node in nodes if node.bl_idname == 'ShaderNodeBsdfPrincipled')
+        surface_links = outputs[0].inputs["Surface"].links
+        self.assertEqual(len(surface_links), 1)
+        self.assertEqual(surface_links[0].from_node, principled)
+        expected = self._srgb_eotf((0.5, 0.25, 0.75))
+        for actual, target in zip(
+                principled.inputs["Emission Color"].default_value[:3], expected[:3]):
+            self.assertAlmostEqual(actual, target, places=4)
+        self.assertAlmostEqual(
+            principled.inputs["Emission Strength"].default_value, 2.0, places=4)
+        self.assertAlmostEqual(principled.inputs["Metallic"].default_value, 0.0, places=4)
 
     def test_emission_material_uses_principled_emission_inputs(self):
         material_module = self._material_module()

@@ -22,9 +22,7 @@
 
 import math
 
-import bpy
 import bmesh
-import bpy.app
 import rhino3dm as r3d
 
 from . import utils
@@ -303,10 +301,7 @@ def import_render_mesh(context, ob, name, scale, options):
         _merge_coplanar_faces(mesh, merge_coplanar_angle)
 
     if needs_welding:
-        if bpy.app.version >= (4, 1):
-            mesh.set_sharp_from_angle(angle=0.523599) # 30deg
-        else:
-            mesh.use_auto_smooth = True
+        mesh.set_sharp_from_angle(angle=0.523599) # 30deg
 
     mesh.update()
 

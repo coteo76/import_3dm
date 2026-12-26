@@ -11,9 +11,8 @@ id (`import_3dm`): uninstall the upstream add-on before installing this one.
 ## What is new in this fork (0.2.1)
 
 - **Curve import fixed for rhino3dm 9**: arcs, NURBS circles and polylines now
-  use `ControlPoint.Weight`/`Location` from `rhino3dm 9.2` (with the old
-  `ControlPoint.W` path kept for `rhino3dm 8.x`). Regression fixtures cover
-  arcs, lines, polylines, NURBS circles and `PolyCurve` objects.
+  use `ControlPoint.Weight`/`Location` from `rhino3dm 9.2`. Regression fixtures
+  cover arcs, lines, polylines, NURBS circles and `PolyCurve` objects.
 - **Rhino 9 UVs fixed**: textured objects now use the material's mapping-channel
   texture coordinates (via `rhino3dm` cached texture coordinates and the
   texture `UvwTransform`) instead of the generic `Mesh.TextureCoordinates`
@@ -40,9 +39,9 @@ id (`import_3dm`): uninstall the upstream add-on before installing this one.
   for scripts.
 - **Rhino 8 and Rhino 9 files**: bundled `rhino3dm 9.2.0` reads `.3dm` archives
   from Rhino 8 and Rhino 9, with the API changes from `rhino3dm 9` handled.
-- **Blender 5 support**: ready-to-install packages for Blender 5.1+ (Python
-  3.13, stable ABI / `cp312-abi3` wheels) and for Blender 4.2–5.0 (Python
-  3.11, `cp311` wheels). Tested with Blender 5.2.6 LTS on Windows.
+- **Blender 5+ only**: a single ready-to-install package for Blender 5.1+
+  (Python 3.13, stable ABI / `cp312-abi3` wheels). Tested with Blender 5.2.6
+  LTS on Windows.
 - **Blocks as linked duplicates**: new *Linked Duplicates* mode under
   *Blocks*. Block references become linked duplicate objects that share mesh
   data, including nested blocks. The existing *Collection Instances* mode
@@ -70,29 +69,25 @@ id (`import_3dm`): uninstall the upstream add-on before installing this one.
   scenes are handled cleanly, and an annotation that cannot be converted is
   skipped instead of aborting the whole import.
 - **Tests and packaging**: reproducible `.3dm` fixtures, an isolated Blender
-  test-suite and a build script for the two distribution variants.
+  test-suite and a build script for the Blender 5.1+ package.
 
 ## Compatibility
 
 | Component | Supported / tested |
 | --- | --- |
-| `.3dm` input | Rhino 8 and Rhino 9 archives (generated with `rhino3dm 9.2.0`) |
-| Blender | Package for Blender 5.1+; second package for Blender 4.2–5.0 |
+| `.3dm` input | Rhino 8 and Rhino 9 archives (via `rhino3dm 9.2.0`) |
+| Blender | Blender 5.1+ (single package, `cp312-abi3` wheels) |
 | Automated tests | Blender 5.2.6 LTS, Windows x64, Python 3.13.13, `rhino3dm 9.2.0` |
 | Platforms | Windows x64, macOS 14+ (arm64/x86_64), Linux x64/arm64 |
 
-### Why two ZIP packages?
+### Package
 
-`rhino3dm 9.2.0` publishes `cp311` wheels for Python 3.11 and `cp312-abi3`
-wheels for Python 3.12+. Blender's extension metadata drops `abi3`
-compatibility for a package when specific `cp311` wheels are mixed into it.
-The same source is therefore packaged twice:
+`rhino3dm 9.2.0` is bundled as `cp312-abi3` wheels, which cover Blender 5.1+
+(Python 3.13) and newer through the stable ABI. There is a single distribution
+package:
 
-- `import_3dm-0.2.1-blender5.1plus.zip` — Blender 5.1+ (Python 3.13,
-  `cp312-abi3` wheels). This is the package described by the manifest in
-  `import_3dm/`.
-- `import_3dm-0.2.1-blender4.2-5.0.zip` — Blender 4.2–5.0 (Python 3.11,
-  `cp311` wheels, stored in `packaging/wheels-py311/`).
+- `import_3dm-0.2.1-blender5.1plus.zip` — Blender 5.1+ (`cp312-abi3` wheels),
+  described by the manifest in `import_3dm/`.
 
 ### Known limitations
 
@@ -105,20 +100,14 @@ The same source is therefore packaged twice:
 - The material path was migrated from `RenderContent` to `RenderMaterials`.
   Files with simple materials import, but complex RDK materials and embedded
   textures still need validation with real Rhino 8/9 sample files.
-- The Blender 4.2–5.0 package builds and validates, but the automated runtime
-  suite in this repository was last run with Blender 5.2.6. Run
-  `scripts/test_extension.py` with the 4.x/5.0 executable to verify it on that
-  version.
 - macOS wheels from `rhino3dm 9.2.0` require macOS 14 or newer.
 
 ## Installation
 
-1. Download the ZIP matching your Blender version from the
+1. Download the ZIP from the
    [fork releases](https://github.com/coteo76/import_3dm/releases) (or build it
-   yourself, see below).
-   - Blender **5.1 or newer** (including 5.2 LTS):
-     `import_3dm-0.2.1-blender5.1plus.zip`
-   - Blender **4.2 to 5.0**: `import_3dm-0.2.1-blender4.2-5.0.zip`
+   yourself, see below). It requires Blender **5.1 or newer** (including 5.2
+   LTS): `import_3dm-0.2.1-blender5.1plus.zip`.
 2. If the upstream *Import Rhinoceros 3D* add-on is installed, uninstall or
    disable it first: this fork intentionally uses the same extension id.
 3. In Blender open **Edit > Preferences > Add-ons** (or **Get Extensions**),
@@ -169,12 +158,8 @@ The build and test scripts use only Python's standard library on the host and
 call Blender through its `--command extension` CLI. Python 3.10+ is required.
 
 ```powershell
-# Build both release packages into dist/
-py -3.14 scripts/build_extension.py --variant both
-
-# Build only one variant
-py -3.14 scripts/build_extension.py --variant blender5
-py -3.14 scripts/build_extension.py --variant blender4
+# Build the release package into dist/
+py -3.14 scripts/build_extension.py
 
 # Build + install into an isolated Blender profile + run all tests
 py -3.14 scripts/test_extension.py
@@ -184,15 +169,13 @@ py -3.14 scripts/test_extension.py --blender "C:\Program Files\Blender Foundatio
 ```
 
 `scripts/build_extension.py` looks for Blender via `--blender`, the `BLENDER`
-environment variable, `PATH`, or the standard installation folders. It writes:
+environment variable, `PATH`, or the standard installation folders. It writes
+`dist/import_3dm-0.2.1-blender5.1plus.zip`.
 
-- `dist/import_3dm-0.2.1-blender5.1plus.zip`
-- `dist/import_3dm-0.2.1-blender4.2-5.0.zip`
-
-`scripts/test_extension.py` chooses the variant from the Blender executable's
-bundled Python version, installs the ZIP into a temporary
-`BLENDER_USER_RESOURCES` directory and runs `test/run_tests.py` there. Your
-normal Blender preferences and extensions are not modified.
+`scripts/test_extension.py` checks that the Blender executable is 5.1+,
+installs the ZIP into a temporary `BLENDER_USER_RESOURCES` directory and runs
+`test/run_tests.py` there. Your normal Blender preferences and extensions are
+not modified.
 
 The test-suite currently contains 49 tests covering:
 
@@ -202,7 +185,7 @@ The test-suite currently contains 49 tests covering:
 - origin modes with collection instances, linked duplicates and nested blocks;
 - n-gon merging, angle limits, UV layers and re-import;
 - curve import (arcs, lines, polylines, rational NURBS circles, polycurves)
-  and rhino3dm 8/9 control-point compatibility;
+  and rhino3dm 9 control-point compatibility;
 - SubD import from a real Rhino 8 fixture (control mesh, UV coordinates and
   SubD/Subsurf modifier) with the rhino3dm 9 `CreateFromSubDControlNet`
   signature;
@@ -240,16 +223,15 @@ fixtures in `test/units/` are kept unchanged.
 ## Repository layout
 
 ```text
-import_3dm/                  Blender extension source (main package = Blender 5.1+)
+import_3dm/                  Blender extension source (Blender 5.1+)
   blender_manifest.toml      Manifest for the Blender 5.1+ package
   wheels/                    rhino3dm 9.2.0 cp312-abi3 wheels
   converters/                Importers for meshes, layers, blocks, annotations, ...
   snapshots.py               Snapshot JSON loader, validator and timeline builder
-packaging/wheels-py311/      rhino3dm 9.2.0 cp311 wheels for Blender 4.2–5.0
 rhino/export_snapshots.py    Rhino 8/9 script: export Snapshots to <model>.json
 rhino/build_snapshot_fixture.py  Generates the committed snapshot fixtures
 rhino/README.md              Snapshot exporter and import workflow details
-scripts/build_extension.py   Builds either or both distribution packages
+scripts/build_extension.py   Builds the Blender 5.1+ distribution package
 scripts/test_extension.py    Isolated build + install + Blender test runner
 test/run_tests.py            Blender-side unittest entry point
 test/test_import_3dm.py      Test-suite

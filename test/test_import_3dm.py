@@ -985,11 +985,6 @@ class TestSubD(Import3dmTestCase):
 # ---------------------------------------------------------------------------
 
 def _iter_action_fcurves(action):
-    legacy = getattr(action, "fcurves", None)
-    if legacy is not None:
-        for fcurve in legacy:
-            yield fcurve
-        return
     for layer in getattr(action, "layers", []):
         for strip in getattr(layer, "strips", []):
             for channelbag in getattr(strip, "channelbags", []):

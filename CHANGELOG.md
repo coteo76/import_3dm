@@ -41,6 +41,11 @@
 
 ### Changed
 
+- Dropped all pre-Blender-5 support: removed version branches in the
+  importer/material/render-mesh code, the legacy Action API fallback and the
+  second package variant with its alternate wheels directory. The extension
+  now builds a single Blender 5.1+ ZIP (`cp312-abi3` wheels) and targets Rhino
+  8 and Rhino 9 only.
 - Snapshot export JSON is now version 2 (no backwards compatibility with
   version 1). Snapshots are pure animation steps with layer/object visibility
   and transforms and no camera data. Rhino named views are exported separately
@@ -105,8 +110,7 @@ Personal fork of `jesterKing/import_3dm` based on upstream `0.0.18`.
 ### Added
 
 - Support for Rhino 8 and Rhino 9 `.3dm` files via bundled `rhino3dm 9.2.0`.
-- Blender 5.1+ package using `cp312-abi3` wheels, alongside a Blender 4.2–5.0
-  package using `cp311` wheels.
+- Blender 5.1+ package using `cp312-abi3` wheels.
 - Block import mode *Linked Duplicates* (nested blocks, shared mesh data).
 - Layer filtering by name, full path and wildcards, including sublayers.
 - Placement options: keep coordinates, center bounding box, center XY/ground Z.
@@ -115,7 +119,7 @@ Personal fork of `jesterKing/import_3dm` based on upstream `0.0.18`.
 - Per-file scoping of layers, objects and mesh data, so files with identical
   layer names or GUIDs stay separate; re-importing the same file updates it.
 - Isolated Blender test-suite with 27 tests and reproducible `.3dm` fixtures.
-- Build script for both distribution packages.
+- Build script for the Blender distribution package.
 
 ### Changed
 
@@ -138,5 +142,3 @@ Personal fork of `jesterKing/import_3dm` based on upstream `0.0.18`.
 - Complex RDK materials and embedded textures still need validation with real
   Rhino 8/9 sample files.
 - Automated tests have been run with Blender 5.2.6 LTS (Windows x64).
-  The Blender 4.2–5.0 package builds and validates but is not covered by the
-  last test run.

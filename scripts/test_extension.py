@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build the matching extension variant and run its Blender test-suite.
+"""Build the extension and run its Blender test-suite.
 
 The tests run in an isolated temporary Blender user directory, so the normal
-Blender preferences and installed extensions are never touched.
+Blender preferences and installed extensions are never touched. Blender 5.1+
+is required.
 
 Usage:
     python scripts/test_extension.py
@@ -20,7 +21,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from build_extension import REPO_ROOT, build_variant, find_blender
+from build_extension import REPO_ROOT, build_extension, find_blender
 
 
 def _run(cmd, env=None):
@@ -45,36 +46,34 @@ def blender_python_version(blender):
     return int(match.group(1)), int(match.group(2))
 
 
-def variant_for_python(py_version):
-    if py_version == (3, 11):
-        return "blender4"
-    if py_version >= (3, 12):
-        return "blender5"
-    raise SystemExit(f"Unsupported Blender Python version: {py_version[0]}.{py_version[1]}")
+def ensure_supported_python(py_version):
+    if py_version < (3, 12):
+        raise SystemExit(
+            "Blender 5.1+ is required "
+            f"(bundled Python {py_version[0]}.{py_version[1]} found; Python 3.12+ expected)."
+        )
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--blender", help="Path to the Blender executable (default: auto-detect)")
-    parser.add_argument("--variant", choices=("auto", "blender4", "blender5"), default="auto",
-                        help="Extension variant to test (default: auto from Blender's Python)")
     parser.add_argument("--keep-temp", action="store_true", help="Keep the temporary test directory")
     parser.add_argument("--verbose", action="store_true", help="Pass --verbose to the extension build")
     args = parser.parse_args(argv)
 
     blender = find_blender(args.blender)
     py_version = blender_python_version(blender)
-    variant = variant_for_python(py_version) if args.variant == "auto" else args.variant
+    ensure_supported_python(py_version)
 
     print(f"Blender: {blender}")
-    print(f"Bundled Python: {py_version[0]}.{py_version[1]} -> variant {variant}")
+    print(f"Bundled Python: {py_version[0]}.{py_version[1]}")
 
     temp_root = Path(tempfile.mkdtemp(prefix="import3dm-test-"))
     try:
         dist_dir = temp_root / "dist"
         user_dir = temp_root / "user"
         user_dir.mkdir(parents=True, exist_ok=True)
-        zip_path = build_variant(variant, blender=blender, out_dir=dist_dir, verbose=args.verbose)
+        zip_path = build_extension(blender=blender, out_dir=dist_dir, verbose=args.verbose)
 
         env = os.environ.copy()
         env["BLENDER_USER_RESOURCES"] = str(user_dir)

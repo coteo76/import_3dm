@@ -14,12 +14,8 @@ website = "https://github.com/coteo76/import_3dm"
 # https://docs.blender.org/manual/en/dev/advanced/extensions/tags.html
 tags = ["Import-Export"]
 
-# This manifest builds the Blender 5.1+ package (bundled Python 3.13).
-# The same code is packaged for Blender 4.2-5.0 (Python 3.11) by
-# scripts/build_extension.py --variant py311, which swaps the abi3 wheels
-# for the cp311 wheels and lowers this minimum version to 4.2.0.
-# Blender's extension metadata discards abi3 compatibility when cp311 wheels
-# are mixed into the same package, hence the two separate builds.
+# This manifest targets Blender 5.1+ (bundled Python 3.13) with the bundled
+# rhino3dm 9.2.0 cp312-abi3 wheels.
 blender_version_min = "5.1.0"
 # Deliberately no upper bound so later 5.x releases can still load it.
 
@@ -34,8 +30,8 @@ copyright = [
 platforms = ["windows-x64", "macos-arm64", "macos-x86_64", "linux-x64", "linux-arm64"]
 
 # rhino3dm 9.2.0 reads Rhino 8 and Rhino 9 .3dm files.
-# cp312-abi3 wheels cover CPython 3.12 and newer (Blender 5.1/5.2 use
-# Python 3.13; the stable ABI also covers 3.14) through the stable ABI.
+# cp312-abi3 wheels cover CPython 3.12 and newer (Blender 5.1+ uses
+# Python 3.13+) through the stable ABI.
 wheels = [
   "./wheels/rhino3dm-9.2.0-cp312-abi3-macosx_14_0_universal2.whl",
   "./wheels/rhino3dm-9.2.0-cp312-abi3-win_amd64.whl",

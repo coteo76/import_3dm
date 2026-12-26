@@ -341,10 +341,7 @@ class PlasterWrapper(ShaderWrapper):
     NODES_LIST = ShaderWrapper.NODES_LIST + NODES_LIST
 
     def __init__(self, material):
-        if bpy.app.version[0] < 5:
-            super(PlasterWrapper, self).__init__(material, is_readonly=False, use_nodes=True)
-        else:
-            super(PlasterWrapper, self).__init__(material, is_readonly=False)
+        super().__init__(material, is_readonly=False)
 
     def update(self):
         super(PlasterWrapper, self).update()
@@ -512,7 +509,6 @@ def pbr_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.typ
     transp = 1.0 - get_float_field(rhino_material, "pbr-opacity")
     ior = get_float_field(rhino_material, "pbr-opacity-ior")
     roughness = get_float_field(rhino_material, "pbr-roughness")
-    transrough = get_float_field(rhino_material, "pbr-opacity-roughness")
     spec = get_float_field(rhino_material, "pbr-specular")
     alpha = get_float_field(rhino_material, "pbr-alpha")
     basecol = get_color_field(rhino_material, "pbr-base-color")
@@ -528,8 +524,6 @@ def pbr_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.typ
     pbr.emission_color = emission_color[0:3]
     pbr.emission_strength = emission_amount
     pbr.alpha = alpha
-    if bpy.app.version[0] < 4:
-        pbr.node_principled_bsdf.inputs[16].default_value = transrough
 
     handle_pbr_texture(rhino_material, pbr, "pbr-base-color")
     handle_pbr_texture(rhino_material, pbr, "pbr-metallic")
@@ -623,8 +617,6 @@ material_handlers = {
 }
 
 def harvest_from_rendercontent(model : r3d.File3dm, mat : r3d.RenderMaterial, blender_material : bpy.types.Material):
-    if bpy.app.version[0] < 5:
-        blender_material.use_nodes = True
     typeName = mat.TypeName
 
     material_handler = material_handlers.get(typeName, not_yet_implemented)

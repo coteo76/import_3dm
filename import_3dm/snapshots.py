@@ -409,16 +409,11 @@ def _matrices_close(a, b, eps=1e-6):
 
 
 # ---------------------------------------------------------------------------
-# Blender animation helpers (Blender 4.x and 5.x Action APIs)
+# Blender 5.x layered Action API
 # ---------------------------------------------------------------------------
 
 def _iter_action_fcurves(action):
     if action is None:
-        return
-    legacy = getattr(action, "fcurves", None)
-    if legacy is not None:
-        for fcurve in legacy:
-            yield fcurve
         return
     for layer in getattr(action, "layers", []):
         for strip in getattr(layer, "strips", []):

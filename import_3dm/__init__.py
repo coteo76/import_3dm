@@ -24,7 +24,7 @@
 bl_info = {
     "name": "Import Rhinoceros 3D",
     "author": "Nathan 'jesterKing' Letwory, Joel Putnam, Tom Svilans, Lukas Fertig, Bernd Moeller, coteo76 (fork)",
-    "version": (0, 2, 1),
+    "version": (0, 2, 2),
     "blender": (5, 1, 0),
     "location": "File > Import > Rhinoceros 3D (.3dm)",
     "description": "Import Rhino 8/9 .3dm files in Blender 5+",

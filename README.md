@@ -8,7 +8,7 @@ This fork is maintained by [coteo76](https://github.com/coteo76) and keeps the
 original MIT license and credits. It is a personal fork with the same extension
 id (`import_3dm`): uninstall the upstream add-on before installing this one.
 
-## What is new in this fork (0.2.1)
+## What is new in this fork (0.2.2)
 
 - **Curve import fixed for rhino3dm 9**: arcs, NURBS circles and polylines now
   use `ControlPoint.Weight`/`Location` from `rhino3dm 9.2`. Regression fixtures
@@ -92,7 +92,7 @@ id (`import_3dm`): uninstall the upstream add-on before installing this one.
 (Python 3.13) and newer through the stable ABI. There is a single distribution
 package:
 
-- `import_3dm-0.2.1-blender5.1plus.zip` — Blender 5.1+ (`cp312-abi3` wheels),
+- `import_3dm-0.2.2-blender5.1plus.zip` — Blender 5.1+ (`cp312-abi3` wheels),
   described by the manifest in `import_3dm/`.
 
 ### Known limitations
@@ -113,7 +113,7 @@ package:
 1. Download the ZIP from the
    [fork releases](https://github.com/coteo76/import_3dm/releases) (or build it
    yourself, see below). It requires Blender **5.1 or newer** (including 5.2
-   LTS): `import_3dm-0.2.1-blender5.1plus.zip`.
+   LTS): `import_3dm-0.2.2-blender5.1plus.zip`.
 2. If the upstream *Import Rhinoceros 3D* add-on is installed, uninstall or
    disable it first: this fork intentionally uses the same extension id.
 3. In Blender open **Edit > Preferences > Add-ons** (or **Get Extensions**),
@@ -176,7 +176,7 @@ py -3.14 scripts/test_extension.py --blender "C:\Program Files\Blender Foundatio
 
 `scripts/build_extension.py` looks for Blender via `--blender`, the `BLENDER`
 environment variable, `PATH`, or the standard installation folders. It writes
-`dist/import_3dm-0.2.1-blender5.1plus.zip`.
+`dist/import_3dm-0.2.2-blender5.1plus.zip`.
 
 `scripts/test_extension.py` checks that the Blender executable is 5.1+,
 installs the ZIP into a temporary `BLENDER_USER_RESOURCES` directory and runs

@@ -4,6 +4,17 @@
 
 ### Fixed
 
+- Rhino 9 UV mapping: textured objects now use the material texture's
+  mapping-channel coordinates computed with `rhino3dm` cached texture
+  coordinates (`SetCachedTextureCoordinatesFromMaterial` /
+  `GetCachedTextureCoordinates`) and apply the texture `UvwTransform`, instead
+  of the generic `Mesh.TextureCoordinates` stored in Rhino 9 files. WCS/OCS
+  projections and unmapped meshes fall back to the previous texture
+  coordinates. Covered by a synthetic unit test (49 tests total).
+- Emissive materials: added an `rdk-emission-material` handler that uses the
+  Principled BSDF **Emission Color** and **Emission Strength** inputs (from the
+  Rhino `color`/`intensity` parameters, with alternative parameter names as
+  fallback) instead of the magenta `not_yet_implemented` placeholder.
 - SubD import with `rhino3dm 9.2`: `Mesh.CreateFromSubDControlNet` no longer
   takes a texture-coordinate boolean. The importer now uses
   `CreateFromSubDControlNet(subd)` and

@@ -183,6 +183,14 @@ class TestRhinoVersions(Import3dmTestCase):
             or name.endswith(".import_3dm.converters.material")
         )
 
+    def _render_mesh_module(self):
+        import sys
+        return next(
+            module for name, module in sys.modules.items()
+            if name == "import_3dm.converters.render_mesh"
+            or name.endswith(".import_3dm.converters.render_mesh")
+        )
+
     @staticmethod
     def _srgb_eotf(values):
         result = []
@@ -292,6 +300,126 @@ class TestRhinoVersions(Import3dmTestCase):
             self.assertAlmostEqual(actual, target, places=4)
         self.assertAlmostEqual(principled.inputs["Metallic"].default_value, 0.25, places=4)
         self.assertAlmostEqual(principled.inputs["Roughness"].default_value, 0.4, places=4)
+
+    def test_emission_material_uses_principled_emission_inputs(self):
+        material_module = self._material_module()
+
+        class FakeColor:
+            R, G, B, A = 0.6666667, 0.8392157, 0.9529412, 1.0
+
+        class FakeEmissionMaterial:
+            TypeName = 'rdk-emission-material'
+            Name = "Metacrilato (EMISIVO 6500K)"
+
+            def __init__(self, params):
+                self.params = params
+
+            def GetParameter(self, name):
+                return self.params.get(name)
+
+            def FindChild(self, name):
+                return None
+
+        fake = FakeEmissionMaterial({"color": FakeColor(), "intensity": 1.5})
+        blmat = bpy.data.materials.new("Fake Emission")
+        material_module.harvest_from_rendercontent(None, fake, blmat)
+        self.assertIsNotNone(blmat.node_tree)
+        nodes = list(blmat.node_tree.nodes)
+        self.assertFalse(any(node.bl_idname == 'ShaderNodeEmission' for node in nodes))
+        principled = next(
+            node for node in nodes if node.bl_idname == 'ShaderNodeBsdfPrincipled')
+        expected = self._srgb_eotf((0.6666667, 0.8392157, 0.9529412))
+        for actual, target in zip(
+                principled.inputs["Emission Color"].default_value[:3], expected[:3]):
+            self.assertAlmostEqual(actual, target, places=4)
+        self.assertAlmostEqual(
+            principled.inputs["Emission Strength"].default_value, 1.5, places=4)
+        for actual in principled.inputs["Base Color"].default_value[:3]:
+            self.assertAlmostEqual(actual, 0.0, places=5)
+
+        # Alternative parameter names used by other Rhino emission materials.
+        fallback = FakeEmissionMaterial({
+            "emission-color": (0.2, 0.4, 0.6, 1.0),
+            "emission-multiplier": 2.0,
+        })
+        blmat2 = bpy.data.materials.new("Fake Emission Fallback")
+        material_module.emission_material(fallback, blmat2)
+        principled2 = next(
+            node for node in blmat2.node_tree.nodes
+            if node.bl_idname == 'ShaderNodeBsdfPrincipled')
+        expected2 = self._srgb_eotf((0.2, 0.4, 0.6))
+        for actual, target in zip(
+                principled2.inputs["Emission Color"].default_value[:3], expected2[:3]):
+            self.assertAlmostEqual(actual, target, places=4)
+        self.assertAlmostEqual(
+            principled2.inputs["Emission Strength"].default_value, 2.0, places=4)
+
+    def test_cached_mapping_channel_uvs_override_rhino9_texture_coordinates(self):
+        import rhino3dm as r3d
+        render_mesh_module = self._render_mesh_module()
+        mapping_channel = r3d.TextureProjectionModes.MappingChannel
+        wcs = r3d.TextureProjectionModes.Wcs
+
+        class FakeTransform:
+            M00, M01, M03 = 2.0, 0.0, 0.5
+            M10, M11, M13 = 0.0, 0.25, 1.0
+
+        class FakeTexture:
+            def __init__(self, projection, transform=None):
+                self.ProjectionMode = projection
+                self.UvwTransform = transform
+
+        class FakeMaterial:
+            def __init__(self, texture):
+                self.texture = texture
+
+            def GetBitmapTexture(self):
+                return self.texture
+
+        class FakeCached:
+            Count = 2
+
+            def TryGetAt(self, index):
+                values = [(0.25, 0.5), (0.75, 1.0)]
+                return (True, values[index][0], values[index][1], 0.0)
+
+        class FakePoint:
+            def __init__(self, x, y):
+                self.X = x
+                self.Y = y
+
+        class FakeVertices:
+            def __len__(self):
+                return 2
+
+        class FakeMesh:
+            Vertices = FakeVertices()
+            TextureCoordinates = [FakePoint(0.0, 0.0), FakePoint(0.15, 0.727)]
+
+            def SetCachedTextureCoordinatesFromMaterial(self, model, object_id, material):
+                pass
+
+            def GetCachedTextureCoordinates(self, model, object_id, texture):
+                return FakeCached()
+
+        class FakeAttrs:
+            ObjectId = "fake-object-id"
+
+        model = object()
+        mesh = FakeMesh()
+        material = FakeMaterial(FakeTexture(mapping_channel, FakeTransform()))
+        uvs = render_mesh_module._mesh_uvs(model, FakeAttrs(), mesh, material)
+        expected = [(1.0, 1.125), (2.0, 1.25)]
+        for actual, target in zip(uvs, expected):
+            self.assertAlmostEqual(actual[0], target[0], places=5)
+            self.assertAlmostEqual(actual[1], target[1], places=5)
+
+        # WCS/OCS projections fall back to the mesh texture coordinates for now.
+        mesh_fallback = FakeMesh()
+        fallback = render_mesh_module._mesh_uvs(
+            model, FakeAttrs(), mesh_fallback,
+            FakeMaterial(FakeTexture(wcs, FakeTransform())))
+        self.assertEqual(fallback, [(0.0, 0.0), (0.15, 0.727)])
 
 
 # ---------------------------------------------------------------------------

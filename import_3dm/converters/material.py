@@ -574,6 +574,39 @@ def rcm_basic_material(rhino_material : r3d.RenderMaterial, blender_material : b
 
 
 
+def _first_color_field(rhino_material, field_names, default):
+    for field_name in field_names:
+        if rhino_material.GetParameter(field_name) is not None:
+            return get_color_field(rhino_material, field_name)
+    return default
+
+
+def _first_float_field(rhino_material, field_names, default):
+    for field_name in field_names:
+        if rhino_material.GetParameter(field_name) is not None:
+            return get_float_field(rhino_material, field_name, default)
+    return default
+
+
+def emission_material(rhino_material : r3d.RenderMaterial, blender_material : bpy.types.Material):
+    """Rhino emission render material -> Principled BSDF emission inputs."""
+    pbr = PrincipledBSDFWrapper(blender_material, is_readonly=False)
+    emission_color = _first_color_field(
+        rhino_material, ("color", "emission-color", "emission"), (1.0, 1.0, 1.0, 1.0))
+    strength = _first_float_field(
+        rhino_material, ("intensity", "emission-multiplier", "emission-strength"), 1.0)
+
+    # A pure emitter has no diffuse reflection; all light comes from emission.
+    pbr.base_color = (0.0, 0.0, 0.0)
+    pbr.metallic = 0.0
+    pbr.roughness = 1.0
+    pbr.specular = 0.0
+    pbr.emission_color = emission_color[0:3]
+    pbr.emission_strength = max(0.0, strength)
+    # Solid viewport colour follows the emission colour (strength is display-only).
+    blender_material.diffuse_color = (emission_color[0], emission_color[1], emission_color[2], 1.0)
+
+
 def not_yet_implemented(rhino_material : r3d.RenderMaterial, blender_material : bpy.types.Material):
     paint = PlasterWrapper(blender_material)
     paint.base_color = (1.0, 0.0, 1.0, 1.0)
@@ -584,6 +617,7 @@ material_handlers = {
     'rdk-plaster-material': plaster_material,
     'rdk-glass-material': glass_material,
     'rdk-plastic-material': plastic_material,
+    'rdk-emission-material': emission_material,
     'rcm-basic-material': rcm_basic_material,
     '5a8d7b9b-cdc9-49de-8c16-2ef64fb097ab': pbr_material,
 }

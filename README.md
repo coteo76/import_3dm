@@ -14,6 +14,14 @@ id (`import_3dm`): uninstall the upstream add-on before installing this one.
   use `ControlPoint.Weight`/`Location` from `rhino3dm 9.2` (with the old
   `ControlPoint.W` path kept for `rhino3dm 8.x`). Regression fixtures cover
   arcs, lines, polylines, NURBS circles and `PolyCurve` objects.
+- **Rhino 9 UVs fixed**: textured objects now use the material's mapping-channel
+  texture coordinates (via `rhino3dm` cached texture coordinates and the
+  texture `UvwTransform`) instead of the generic `Mesh.TextureCoordinates`
+  stored by Rhino 9, which did not match the rendered mapping. Non-mapped or
+  WCS/OCS projections keep the previous mesh UV fallback.
+- **Emissive materials**: Rhino `rdk-emission-material` render materials now
+  drive the Principled BSDF **Emission Color** and **Emission Strength** inputs
+  (base color black) instead of falling back to the magenta placeholder.
 - **Rhino Snapshots + Named Views → Blender timeline**: a Rhino 8/9 script
   exports every snapshot as an animation step (layer/object visibility and
   transforms, no camera data) and every named view as camera data to a JSON v2
@@ -186,7 +194,7 @@ bundled Python version, installs the ZIP into a temporary
 `BLENDER_USER_RESOURCES` directory and runs `test/run_tests.py` there. Your
 normal Blender preferences and extensions are not modified.
 
-The test-suite currently contains 47 tests covering:
+The test-suite currently contains 49 tests covering:
 
 - reading Rhino 8 and Rhino 9 archives and the original unit fixtures;
 - layer filtering, duplicate layer names, same-GUID imports and re-imports;
@@ -200,7 +208,8 @@ The test-suite currently contains 47 tests covering:
   signature;
 - annotations and material fixtures, including a real PBR render material
   exported from Rhino (typed `GetParameter` values: `Color4f`, floats, bytes and
-  bools) and a synthetic PBR handler test;
+  bools), a synthetic PBR handler test, an emission-material test using
+  Principled BSDF emission inputs, and a cached mapping-channel UV test;
 - snapshot and named-view import from Rhino 8 and Rhino 9 JSON v2 fixtures:
   one static camera per named view keeping Rhino names, snapshot markers without
   camera bindings, smooth transform interpolation with stepped visibility,
